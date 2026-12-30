@@ -1,36 +1,126 @@
 import { useEffect, useState } from 'react'
 
-import { bodyById } from '@shared/balance'
-import { formatFull, formatMultiplier, nth } from '@shared/format'
+import { chancePrice, CHANCE_SECONDS, EGGS, PETS, RARITIES } from '@shared/balance'
+import { formatMultiplier, formatNumber } from '@shared/format'
 
+import { sfx } from '../../audio/sfx'
+import { actions } from '../../net/actions'
 import { useGame } from '../../store/game'
 import Icon from '../Icon'
 import StrokeText from '../StrokeText'
+import { ChunkyButton, Label, Wins } from './parts'
 import { Rays } from './Rays'
-import { GRADIENTS, u } from './style'
+import { COLORS, GRADIENTS, u, um } from './style'
 
-const plural = (n) => (n === 1 ? 'WIN' : 'WINS')
+const RAIN = Array.from({ length: 16 }, (_, i) => ({ left: `${(i * 41.3 + 4) % 100}%`, delay: `${(i % 7) * 0.13}s`, time: `${1.5 + (i % 4) * 0.35}s`, size: 46 + (i % 4) * 16 }))
 
-/** Back in the lobby: the trophy, what the WIN pad (or a race) paid and your new total. */
+/** Back in the lobby: what the WIN pad paid, and what that opens. */
 function WinTotal({ win }) {
   return (
-    <div className="pp-result-in pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center" style={{ top: '24%' }}>
-      <span className="relative flex">
-        <Rays size={`min(${u(640)}, 80vw)`} color="rgba(255, 226, 120, 0.55)" />
-        <Icon name="trophy" size={`min(${u(250)}, 30vw)`} className="relative" />
-      </span>
-      {win.place && (
-        <span style={{ fontSize: `min(${u(84)}, 10vw)`, lineHeight: 1.05 }}>
-          <StrokeText stroke="0.17em">{win.of > 1 ? `${nth(win.place)} PLACE!` : win.inTime ? 'BEAT THE CLOCK!' : 'YOU MADE IT!'}</StrokeText>
+    <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+      {RAIN.map((r, i) => (
+        <span key={i} className="pp-confetti absolute" style={{ left: r.left, top: '-14%', animationDelay: r.delay, animationDuration: r.time }}>
+          <Icon name="trophy" size={um(r.size, 20)} />
         </span>
-      )}
-      <span style={{ fontSize: `min(${u(98)}, 12vw)`, lineHeight: 1.1 }}>
-        <StrokeText stroke="0.17em" gradient={GRADIENTS.gold}>
-          +{formatFull(win.wins)} {plural(win.wins)}!
-        </StrokeText>
+      ))}
+      <div className="pp-result-in absolute inset-x-0 flex flex-col items-center text-center" style={{ top: '26%', gap: u(10) }}>
+        <Label size={110} min={38} gold>
+          +{formatNumber(win.wins)} WIN{win.wins === 1 ? '' : 'S'}!
+        </Label>
+        {win.best && (
+          <Label size={48} min={18}>
+            New best: Stage {win.stage + 1}
+          </Label>
+        )}
+        {win.upgrade && (
+          <Label size={40} min={15} fill="#7dff5a" wrap style={{ padding: '0 8vw' }}>
+            You can equip the {win.upgrade} upgrade!
+          </Label>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Caught: get up again for a few Wins, within a few seconds. */
+function Caught({ caught }) {
+  const price = chancePrice(caught.stage)
+  const enough = useGame((s) => s.profile.wins >= price)
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end" style={{ background: 'rgba(255, 24, 24, 0.4)', paddingBottom: um(220, 96), gap: u(20) }}>
+      <span className="pp-pop-in absolute" style={{ top: '24%' }}>
+        <Label size={150} min={52} fill="#ff4a4a">
+          CAUGHT!
+        </Label>
       </span>
-      <span style={{ fontSize: `min(${u(50)}, 6vw)`, lineHeight: 1.1 }}>
-        <StrokeText stroke="0.2em">TOTAL: {formatFull(win.total)}</StrokeText>
+      {/* A moment later: first you see it hit you. */}
+      {caught.chance && (
+        <div className="pp-drop flex flex-col items-center" style={{ gap: u(20), animationDelay: '0.65s', animationFillMode: 'backwards' }}>
+          <ChunkyButton onClick={actions.chance} title="Second chance" face={enough ? COLORS.green : COLORS.grey} border={8} className="flex-col" style={{ width: `min(${um(540, 236)}, 88vw)`, padding: `${um(18, 9)} ${u(30)} ${um(20, 10)}`, gap: u(10) }}>
+            <Label size={52} min={22}>
+              KEEP RUNNING!
+            </Label>
+            <span className="flex items-center" style={{ gap: u(12) }}>
+              <Label size={28} min={12}>
+                Second Chance
+              </Label>
+              <Wins amount={price} size={30} />
+            </span>
+            <span className="relative block w-full overflow-hidden" style={{ height: um(30, 12), background: '#4a7a8a', border: `${u(3)} solid #1b2a38` }}>
+              <span className="pp-timer absolute inset-0 origin-left" style={{ background: '#ffffff', animationDuration: `${CHANCE_SECONDS}s` }} />
+            </span>
+          </ChunkyButton>
+          <button type="button" onClick={actions.giveUp} className="pp-btn pointer-events-auto" style={{ padding: `${u(8)} ${u(30)}` }}>
+            <Label size={34} min={15}>
+              No thanks
+            </Label>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** How long the egg shakes, and how long the pet then stays (ms). */
+const SHAKE_MS = 1100
+const SHOW_MS = 1900
+
+/** An egg opening: it shakes, light bursts out, and there's your pet. */
+function Hatch({ hatch }) {
+  const [out, setOut] = useState(false)
+  const setHatch = useGame((s) => s.setHatch)
+  const pet = PETS[hatch.pet]
+  const rarity = RARITIES[pet.rarity]
+  useEffect(() => {
+    const show = setTimeout(() => {
+      setOut(true)
+      sfx.reveal()
+    }, SHAKE_MS)
+    const close = setTimeout(() => setHatch(null), SHAKE_MS + SHOW_MS)
+    return () => {
+      clearTimeout(show)
+      clearTimeout(close)
+    }
+  }, [setHatch])
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-30 flex flex-col items-center justify-center" style={{ background: 'rgba(12, 14, 24, 0.62)', gap: u(18) }} onPointerDown={() => out && setHatch(null)}>
+      <span className="relative flex items-center justify-center" style={{ width: `min(${u(460)}, 52vh)`, height: `min(${u(460)}, 52vh)` }}>
+        <Rays size={`min(${u(1100)}, 120vh)`} color={out ? rarity.color : EGGS[hatch.egg].color} />
+        <span key={out ? 'pet' : 'egg'} className={`relative flex ${out ? 'pp-pop-in' : 'pp-shake'}`} style={{ width: '88%', height: '88%' }}>
+          <Icon name={out ? `pet:${hatch.pet}` : `egg:${hatch.egg}`} size="100%" />
+        </span>
+      </span>
+      <span className="flex flex-col items-center" style={{ visibility: out ? 'visible' : 'hidden', gap: u(4) }}>
+        <Label size={72} min={28}>
+          {pet.name}
+          {hatch.fresh ? ' (NEW!)' : ''}
+        </Label>
+        <Label size={44} min={17} fill={rarity.color}>
+          {rarity.name}
+        </Label>
+        <Label size={40} min={16} fill="#ffb84a">
+          +{Math.round(pet.bonus * 100)}% Strength
+        </Label>
       </span>
     </div>
   )
@@ -51,53 +141,6 @@ function useDismiss(close) {
   return armed ? close : undefined
 }
 
-function Continue() {
-  return (
-    <span className="pp-breathe" style={{ fontSize: `min(${u(38)}, 4.6vw)` }}>
-      <StrokeText stroke="0.18em">Click anywhere to continue</StrokeText>
-    </span>
-  )
-}
-
-/**
- * A new body, shown off: the body itself turns in a burst of light in the 3D view
- * (critter/Showcase.jsx); this is the lettering over it.
- */
-function Unlocked({ id }) {
-  const setUnlocked = useGame((s) => s.setUnlocked)
-  const dismiss = useDismiss(() => setUnlocked(null))
-  const body = bodyById(id)
-  return (
-    <div className="pointer-events-auto absolute inset-0 z-30 flex flex-col items-center justify-between" style={{ padding: '7vh 0 9vh' }} onPointerDown={dismiss}>
-      <div className="pp-pop-in flex flex-col items-center" style={{ lineHeight: 1.05 }}>
-        <span style={{ fontSize: `min(${u(124)}, 13vw)`, transform: 'rotate(-3deg)' }}>
-          <StrokeText stroke="0.16em" gradient={GRADIENTS.gold}>
-            UNLOCKED!
-          </StrokeText>
-        </span>
-        <span style={{ fontSize: `min(${u(82)}, 9vw)` }}>
-          <StrokeText stroke="0.17em" fill={body.color}>
-            {body.name.toUpperCase()}
-          </StrokeText>
-        </span>
-      </div>
-      <div className="pp-pop-in flex flex-col items-center text-center" style={{ gap: u(16), padding: '0 4vw' }}>
-        <span style={{ fontSize: `min(${u(54)}, 6.4vw)` }}>
-          <StrokeText stroke="0.2em" fill="#9dff5a">
-            +{body.xp} XP EVERY STEP
-          </StrokeText>
-        </span>
-        <span style={{ fontSize: `min(${u(42)}, 5vw)` }}>
-          <StrokeText stroke="0.2em" style={{ whiteSpace: 'normal' }}>
-            {body.line}
-          </StrokeText>
-        </span>
-        <Continue />
-      </div>
-    </div>
-  )
-}
-
 const CONFETTI = Array.from({ length: 26 }, (_, i) => ({
   left: `${(i * 37.7) % 100}%`,
   color: ['#ff4f80', '#ffd21f', '#5be03a', '#4fb4ff', '#d99bff', '#ffffff'][i % 6],
@@ -114,43 +157,43 @@ function Reborn({ rebirths, multiplier, treadmill }) {
         <span key={i} className="pp-confetti absolute" style={{ left: c.left, top: '-4%', width: u(16), height: u(26), background: c.color, animationDelay: c.delay, animationDuration: c.time }} />
       ))}
       <span className="pp-pop-in" style={{ fontSize: `min(${u(124)}, 14vw)`, lineHeight: 1 }}>
-        <StrokeText stroke="0.16em" gradient={GRADIENTS.gold} style={{ transform: 'rotate(-3deg)' }}>
+        <StrokeText stroke="0.16em" gradient={GRADIENTS.gold}>
           REBIRTH!
         </StrokeText>
       </span>
-      <span style={{ fontSize: `min(${u(72)}, 8vw)`, lineHeight: 1 }}>
-        <StrokeText stroke="0.17em" fill="#d99bff">
-          REBIRTH {rebirths}
-        </StrokeText>
-      </span>
       <span className="relative flex items-center justify-center" style={{ width: u(320), height: u(300) }}>
-        <Rays size={u(560)} color="rgba(217, 120, 255, 0.75)" />
+        <Rays size={u(560)} color="rgba(255, 120, 200, 0.75)" />
         <Icon name="rebirth" size={u(280)} className="relative" />
       </span>
+      <Label size={60} min={22} fill="#ffb0e0">
+        {formatNumber(rebirths)} Rebirth{rebirths === 1 ? '' : 's'}
+      </Label>
+      <Label size={52} min={19}>
+        {formatMultiplier(multiplier)} Strength from every step, forever!
+      </Label>
       {treadmill && (
-        <span style={{ fontSize: `min(${u(56)}, 6.4vw)` }}>
-          <StrokeText stroke="0.2em" fill="#9dff5a">
-            x{treadmill} TREADMILL UNLOCKED!
-          </StrokeText>
-        </span>
+        <Label size={48} min={18} fill="#7dff5a">
+          x{treadmill} treadmill unlocked!
+        </Label>
       )}
-      <span style={{ fontSize: `min(${u(60)}, 7vw)` }}>
-        <StrokeText stroke="0.2em">{formatMultiplier(multiplier)} XP FOREVER!</StrokeText>
-      </span>
-      <Continue />
+      <Label size={34} min={14} className="pp-breathe">
+        Click anywhere to continue
+      </Label>
     </div>
   )
 }
 
-/** The full-screen celebrations, one at a time. */
+/** The full-screen moments, one at a time. */
 export function Moments() {
   const win = useGame((s) => s.win)
-  const unlocked = useGame((s) => s.unlocked)
+  const caught = useGame((s) => s.caught)
+  const hatch = useGame((s) => s.hatch)
   const reborn = useGame((s) => s.reborn)
   return (
     <>
       {win && <WinTotal key={win.id} win={win} />}
-      {unlocked && <Unlocked key={unlocked.id} id={unlocked.id} />}
+      {caught && <Caught caught={caught} />}
+      {hatch && <Hatch key={hatch.id} hatch={hatch} />}
       {reborn && <Reborn {...reborn} />}
     </>
   )

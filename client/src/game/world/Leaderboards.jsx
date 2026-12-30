@@ -8,23 +8,23 @@ import { useGame } from '../../store/game'
 import { getQuality } from '../../store/quality'
 import { runtime } from '../runtime'
 import { boardRows } from './boards'
-import { BOARD_LOOKS } from './lobby'
+import { BOARD_LOOKS, BOARD_Y } from './lobby'
 
-const FONT = '"Fredoka One", "Arial Rounded MT Bold", sans-serif'
-/** Boards across and down the texture: a quarter of it each, one to spare. */
-const GRID = 2
-/** Out of sight from this far up the climb. */
+const FONT = 'Montserrat, "Segoe UI", sans-serif'
+/** Boards across and down the texture. */
+const GRID = 1
+/** Out of sight from this far up the road. */
 const HIDDEN_FROM_Z = -90
 
 const outlined = (ctx, text, x, y, size, fill) => {
-  ctx.font = `${size}px ${FONT}`
+  ctx.font = `800 ${size}px ${FONT}`
   ctx.lineWidth = size * 0.2
   ctx.strokeText(text, x, y)
   ctx.fillStyle = fill
   ctx.fillText(text, x, y)
 }
 
-/** Draws every board into its quarter of the canvas. */
+/** Draws every board into its part of the canvas. */
 function drawBoards(canvas, leaderboards, profile) {
   const ctx = canvas.getContext('2d')
   const w = canvas.width / GRID
@@ -41,12 +41,12 @@ function drawBoards(canvas, leaderboards, profile) {
     ctx.clip()
     ctx.fillStyle = look.face
     ctx.fillRect(0, 0, w, h)
-    // The board is taller than its quarter of the texture: drawn squashed, shown right.
+    // The board is taller than its part of the texture: drawn squashed, shown right.
     ctx.scale(1, BOARD.w / BOARD.h)
     const tall = (h * BOARD.h) / BOARD.w
 
     ctx.textAlign = 'center'
-    const title = w * 0.125
+    const title = w * 0.1
     outlined(ctx, look.title, w / 2, title * 0.95, title, '#ffffff')
 
     const top = title * 1.9
@@ -54,7 +54,7 @@ function drawBoards(canvas, leaderboards, profile) {
     const rows = boardRows(leaderboards, profile, board.id)
     for (let r = 0; r < 10; r += 1) {
       const y = top + r * rowH
-      ctx.fillStyle = r % 2 ? 'rgba(0, 0, 0, 0.16)' : 'rgba(255, 255, 255, 0.2)'
+      ctx.fillStyle = r % 2 ? '#4a3a32' : '#3c2f29'
       ctx.fillRect(w * 0.04, y + rowH * 0.06, w * 0.92, rowH * 0.88)
       const row = rows[r]
       if (!row) continue
@@ -64,15 +64,15 @@ function drawBoards(canvas, leaderboards, profile) {
       outlined(ctx, `${r + 1}`, w * 0.07, mid, size, ['#ffe53b', '#e6eef7', '#ffb27a'][r] ?? '#ffffff')
       outlined(ctx, row.name.length > 13 ? `${row.name.slice(0, 12)}…` : row.name, w * 0.19, mid, size, '#ffffff')
       ctx.textAlign = 'right'
-      outlined(ctx, row.text, w * 0.93, mid, size, '#fff27a')
+      outlined(ctx, row.text, w * 0.93, mid, size, '#ffb02e')
     }
     ctx.restore()
   })
 }
 
 /**
- * The words on the three leaderboards in the yard (their frames are part of the lobby's
- * blocks): one mesh on one canvas texture, redrawn when the boards update, once a minute.
+ * The words on the leaderboard by the start (its frame is part of the lobby's
+ * blocks): one mesh on one canvas texture, redrawn when the board updates, once a minute.
  */
 export function Leaderboards() {
   const leaderboards = useGame((s) => s.leaderboards)
@@ -97,8 +97,8 @@ export function Leaderboards() {
     LEADERBOARDS.forEach((b, i) => {
       const left = b.x - (b.face * BOARD.w) / 2
       const right = b.x + (b.face * BOARD.w) / 2
-      const z = b.z + b.face * 0.62
-      const y0 = 1.95
+      const z = b.z + b.face * 0.5
+      const y0 = BOARD_Y
       const y1 = y0 + BOARD.h
       const u0 = (i % GRID) / GRID
       const v1 = 1 - Math.floor(i / GRID) / GRID
@@ -128,7 +128,7 @@ export function Leaderboards() {
     // Not needed to start playing: drawn once the game is on screen.
     if (!playable) return undefined
     let cancelled = false
-    document.fonts?.load(`32px ${FONT}`).finally(() => {
+    document.fonts?.load(`800 32px ${FONT}`).finally(() => {
       if (cancelled) return
       drawBoards(canvas, leaderboards, useGame.getState().profile)
       texture.needsUpdate = true

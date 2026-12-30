@@ -1,6 +1,5 @@
 /**
- * The sound of one little foot: a soft shoe going pit-pat, the same on everything you walk on
- * or climb.
+ * The sound of one foot: a soft shoe going pit-pat, the same on everything you walk on.
  *
  * It's the most heard sound in the game, so it's calm: no note, nothing low (a thud in time is
  * a drum), and well under the music. It is worked out once, while the audio engine is built;

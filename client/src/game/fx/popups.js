@@ -22,6 +22,8 @@ export function registerPopupElements(elements) {
     pool.push({
       el,
       texts: [...el.querySelectorAll('[data-popup-text]')],
+      icon: el.querySelector('[data-popup-icon]'),
+      withIcon: true,
       // What the DOM currently shows, so spawning only writes what changed.
       text: null,
       color: null,
@@ -37,9 +39,9 @@ export function registerPopupElements(elements) {
 /**
  * @param {string} text
  * @param {{ x: number, y: number, z: number }} position world point to rise from
- * @param {{ scale?: number, color?: string, life?: number }} [style]
+ * @param {{ scale?: number, color?: string, life?: number, icon?: boolean }} [style] `icon` = with the arm before it
  */
-export function spawnPopup(text, position, { scale = 1, color = '#c9dcf2', life = LIFE_MS } = {}) {
+export function spawnPopup(text, position, { scale = 1, color = '#ffb84a', life = LIFE_MS, icon = true } = {}) {
   if (pool.length === 0) return
   let slot = null
   for (const p of pool) {
@@ -58,13 +60,17 @@ export function spawnPopup(text, position, { scale = 1, color = '#c9dcf2', life 
     slot.text = text
     for (const t of slot.texts) t.textContent = text
   }
+  if (slot.withIcon !== icon) {
+    slot.withIcon = icon
+    slot.icon.style.display = icon ? 'block' : 'none'
+  }
   if (slot.color !== color) {
     slot.color = color
     slot.texts[1].style.color = color
   }
   // Hidden until the next frame places it, so it never shows at the corner first.
   slot.el.style.opacity = '0'
-  slot.el.style.display = 'block'
+  slot.el.style.display = 'flex'
 }
 
 /** Positions every live popup. Runs inside the frame loop; touches only DOM styles. */

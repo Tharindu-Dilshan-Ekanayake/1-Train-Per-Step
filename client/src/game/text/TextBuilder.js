@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh } from 'three'
 
-import { ARROW, glyphOf, hasGlyph, textMaterial } from './glyphs'
+import { ARROW, glyphOf, textMaterial } from './glyphs'
 
 const WHITE = new Color('#ffffff')
 const RAINBOW = ['#ff4f6a', '#ffa21f', '#ffe53b', '#5af05a', '#3fc8ff', '#8a6cff', '#ff5fe0'].map((c) => new Color(c))
@@ -170,6 +170,3 @@ export class TextBuilder {
     return meshes
   }
 }
-
-/** Upper-cased and rid of characters the atlas has no letter for. */
-export const printable = (text) => [...text].filter((c) => c === ' ' || hasGlyph(c)).join('')

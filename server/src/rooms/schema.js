@@ -2,7 +2,7 @@ import { schema, t } from '@colyseus/schema'
 
 /**
  * Synced state, kept deliberately small: only what other players need to draw you.
- * Everything private (XP, passes, boosts...) goes to its owner alone as
+ * Everything private (Strength, passes, boosts...) goes to its owner alone as
  * 'profile' messages, never through the shared state.
  */
 export const PlayerState = schema(
@@ -13,23 +13,23 @@ export const PlayerState = schema(
     x: t.float32(),
     y: t.float32(),
     z: t.float32(),
-    /** Heading on the surface they're on, and which way that surface faces (shared/mover.js). */
+    /** Heading: 0 faces south. */
     rotY: t.float32(),
-    surf: t.uint8(),
-    /** 'idle' | 'walk' | 'run' (on a treadmill) | 'jump' | 'climb' */
+    /** 'idle' | 'walk' | 'run' (on a treadmill) | 'jump' | 'fall' (caught) */
     anim: t.string(),
     /** The emote they're doing (shared/emotes.js), '' for none. */
     emote: t.string(),
     /** What their Bloxity avatar wears, as JSON `{ equipped, proportions }` ('' = base). */
     look: t.string(),
-    /** The body worn (balance BODIES), and how many legs it has. */
-    body: t.string(),
-    legs: t.uint16(),
-    /** The funny hat worn (balance HATS), '' for none. */
-    hat: t.string(),
+    /** How strong they are: how built the body is, and the aura round it (balance.js). */
+    level: t.uint8(),
+    aura: t.uint8(),
+    /** On a run: the stage they're in, from 1, so the load they pull; 0 in the lobby. */
+    load: t.uint8(),
+    /** The pet at their side (balance PETS), '' for none. */
+    pet: t.string(),
     wins: t.float64(),
-    rebirths: t.uint16(),
-    level: t.uint16(),
+    rebirths: t.float64(),
   },
   'PlayerState',
 )

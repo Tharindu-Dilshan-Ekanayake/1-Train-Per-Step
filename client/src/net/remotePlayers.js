@@ -1,10 +1,7 @@
-import { Vector3 } from 'three'
-
-import { HAT_IDS } from '@shared/balance'
+import { PETS } from '@shared/balance'
 import { emoteId } from '@shared/emotes'
 
-import { createCreature, creatures, setBody } from '../game/critter/creatures'
-import { TREADMILL_LAY } from '../game/runtime'
+import { createPerson } from '../game/body/persons'
 
 /**
  * Other players, as the network last described them. Network callbacks write here;
@@ -27,7 +24,7 @@ export function onRemotePlayersChange(fn) {
 let list = []
 export const roster = () => list
 function changed() {
-  list = [...remotePlayers.values()].map((r) => ({ player: r, look: r.look, hat: r.hat, key: r.sessionId }))
+  list = [...remotePlayers.values()].map((r) => ({ player: r, look: r.look, key: r.sessionId }))
   for (const fn of listeners) fn()
 }
 
@@ -41,33 +38,34 @@ export function upsertRemotePlayer(sessionId, state) {
       /** Their verified Bloxity user id ('' for guests): matches Bloxity chat to them. */
       uid: '',
       snaps: [],
-      position: new Vector3(state.x, state.y, state.z),
-      /** The surface they're on and their heading along it (shared/mover.js). */
-      n: 0,
-      yaw: state.rotY,
-      speed: 0,
-      anim: 'idle',
       emote: '',
-      running: false,
-      inAir: false,
-      layOnPad: { ...TREADMILL_LAY, soft: true },
+      load: 0,
       /** Their avatar's outfit, parsed from `look`; `lookKey` is the raw string. */
       look: null,
       lookKey: '',
-      /** The funny hat they wear ('' = none). */
-      hat: '',
-      creature: createCreature(),
+      petKey: '',
+      /** Them, as they are drawn. */
+      person: createPerson(),
     }
-    creatures.add(r.creature)
+    r.person.at.set(state.x, state.y, state.z)
+    r.person.yaw = state.rotY
     remotePlayers.set(sessionId, r)
     news = true
   }
+  const { person } = r
   r.name = state.name
   r.uid = state.uid || ''
-  r.anim = state.anim
   r.emote = emoteId(state.emote)
-  r.creature.segments = Math.max(1, Math.round((state.legs || 4) / 2))
-  if (state.body && r.creature.body !== state.body) setBody(r.creature, state.body)
+  r.load = state.load || 0
+  person.anim = state.anim
+  if (state.level > person.level && !person.fresh) person.bounce = 0.6
+  person.level = Math.max(1, state.level || 1)
+  person.aura = state.aura || 0
+  const pet = state.pet || ''
+  if (pet !== r.petKey) {
+    r.petKey = pet
+    person.pets = PETS[pet] ? [pet] : []
+  }
   if (state.look !== r.lookKey) {
     r.lookKey = state.look
     try {
@@ -77,24 +75,16 @@ export function upsertRemotePlayer(sessionId, state) {
     }
     news = true
   }
-  const hat = HAT_IDS.includes(state.hat) ? state.hat : ''
-  if (hat !== r.hat) {
-    r.hat = hat
-    news = true
-  }
   const last = r.snaps[r.snaps.length - 1]
-  if (!last || last.x !== state.x || last.y !== state.y || last.z !== state.z || last.r !== state.rotY || last.n !== state.surf) {
-    r.snaps.push({ t: performance.now(), x: state.x, y: state.y, z: state.z, r: state.rotY, n: Math.min(5, state.surf || 0) })
+  if (!last || last.x !== state.x || last.y !== state.y || last.z !== state.z || last.r !== state.rotY) {
+    r.snaps.push({ t: performance.now(), x: state.x, y: state.y, z: state.z, r: state.rotY })
     if (r.snaps.length > MAX_SNAPSHOTS) r.snaps.shift()
   }
   if (news) changed()
 }
 
 export function removeRemotePlayer(sessionId) {
-  const r = remotePlayers.get(sessionId)
-  if (!r) return
-  creatures.delete(r.creature)
-  remotePlayers.delete(sessionId)
+  if (!remotePlayers.delete(sessionId)) return
   changed()
 }
 

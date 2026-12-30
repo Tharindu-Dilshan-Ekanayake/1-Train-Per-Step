@@ -3,7 +3,7 @@ import { GAME_SLUG, joinToken } from '../bloxity/identity'
 import { getSDK, safeCall, waitForSDK } from '../bloxity/sdk'
 import { headingAngle } from '@shared/mover'
 
-import { placePlayer, runtime, setClock } from '../game/runtime'
+import { placePlayer, runtime } from '../game/runtime'
 import { getGame } from '../store/game'
 import { setTransport } from './actions'
 import { handleServerEvent } from './events'
@@ -64,7 +64,7 @@ async function findDevServer() {
   for (const port of DEV_PORTS) candidates.push(`${window.location.protocol}//${window.location.hostname}:${port}`)
   for (const url of new Set(candidates)) {
     const health = await healthOf(url)
-    if (health?.ok && health.game === 'centipede-legs') return url
+    if (health?.ok && health.game === 'train-per-step') return url
   }
   return null
 }
@@ -228,7 +228,6 @@ function attachRoom(room, identity, Callbacks, endpoint, gen) {
   room.onMessage('*', (type, payload) => {
     switch (type) {
       case 'spawn':
-        setClock(payload.now)
         placePlayer(payload.x, 0, payload.z)
         // The last thing you need: your save came just before it.
         getGame().setArrived(true)
@@ -272,26 +271,27 @@ function attachRoom(room, identity, Callbacks, endpoint, gen) {
   sendLook()
 
   // Still running on a treadmill from before (a reconnect): the server has to be told.
-  if (runtime.player.pad >= 0) room.send('run', { index: runtime.player.pad })
+  if (runtime.player.pad >= 0) room.send('tread', { index: runtime.player.pad })
 
-  // ~10 Hz position reports, skipped while standing still and doing nothing new. `n` is
-  // the surface you're on, `r` your heading along it and `e` your emote.
-  const last = { x: NaN, y: NaN, z: NaN, n: -1, a: '', e: '' }
+  // ~10 Hz position reports, skipped while standing still and doing nothing new. `r`
+  // is your heading, `e` your emote and `s` whether you hold the boost.
+  const last = { x: NaN, y: NaN, z: NaN, a: '', e: '', s: 0 }
   let lastSentAt = 0
   const posId = setInterval(() => {
     const { mover: m, anim: a } = runtime.player
-    const { emote: e } = runtime.creature
+    const { emote: e } = runtime.player.person
+    const s = runtime.input.sprint ? 1 : 0
     const now = performance.now()
     const moved = Math.abs(m.x - last.x) + Math.abs(m.y - last.y) + Math.abs(m.z - last.z) > 0.03
-    if (!moved && a === last.a && e === last.e && m.n === last.n && now - lastSentAt < 1000) return
+    if (!moved && a === last.a && e === last.e && s === last.s && now - lastSentAt < 1000) return
     last.x = m.x
     last.y = m.y
     last.z = m.z
-    last.n = m.n
     last.a = a
     last.e = e
+    last.s = s
     lastSentAt = now
-    room.send('pos', { x: m.x, y: m.y, z: m.z, n: m.n, r: headingAngle(m.n, m.hx, m.hy, m.hz), a, e })
+    room.send('pos', { x: m.x, y: m.y, z: m.z, r: headingAngle(m.hx, m.hz), a, e, s })
   }, 1000 / POSITION_HZ)
 
   room.onDrop(() => getGame().setNet({ mode: 'connecting', message: 'Reconnecting…' }))
@@ -383,8 +383,6 @@ async function joinSpecificRoom(gen, identity, target, lobby, Client, Callbacks)
 export async function startConnection(identity, lobby = { mode: 'public' }) {
   const gen = ++generation
   lastIdentity = identity
-  // Any race was the old room's.
-  getGame().setRace(null)
   stopConnection()
   const target = serverTarget()
   if (!target) {

@@ -126,8 +126,8 @@ let screenType = null
 
 /**
  * Tells Boxity which screen the player is on, for its screen ads: 'gameplay' normally,
- * 'panel' while a modal panel is open. integration.js switches this automatically
- * from the game store's `panel`; calling it again with the same type does nothing.
+ * 'panel' while a popup with banners is open. integration.js switches this automatically
+ * from the game store (AD_PANELS); calling it again with the same type does nothing.
  */
 export function setScreen(type) {
   if (!type || type === screenType) return

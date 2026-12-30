@@ -23,7 +23,7 @@ import { normalizeProfile } from '../../shared/logic.js'
  * and drops off the in-game boards (the account has it now).
  */
 
-const DB_PATH = process.env.DB_PATH || fileURLToPath(new URL('../data/centipede.db', import.meta.url))
+const DB_PATH = process.env.DB_PATH || fileURLToPath(new URL('../data/train.db', import.meta.url))
 
 const BOARDS = { rebirths: 'rebirths', wins: 'totalWins', playtime: 'playtime' }
 
@@ -54,9 +54,9 @@ async function openMongo(uri) {
   await client.connect()
   // The database named in the URI: the one Legion scoped to this game.
   const db = client.db()
-  // Not 'profiles': that holds the saves of the arm game this one replaced, whose Wins
-  // would fill the boards.
-  const profiles = db.collection('climbers')
+  // Not 'profiles' or 'climbers': those hold the saves of the games this one replaced, whose
+  // Wins would fill the boards.
+  const profiles = db.collection('runners')
   await Promise.all(Object.values(BOARDS).map((field) => profiles.createIndex({ [field]: -1 })))
 
   return {

@@ -15,11 +15,10 @@ import { runtime } from '../runtime'
  * a lone bubble over your character (`placeLocalBubble`), placed by the follow camera.
  */
 
-export const NAMEPLATE_POOL_SIZE = 9
+export const NAMEPLATE_POOL_SIZE = 15
 
-/** Your bubble floats this far above your feet, or your neck once that is known (the head is about 2.2 tall). */
+/** Your bubble floats this far above your feet. */
 const LOCAL_BUBBLE_HEIGHT = 2.7
-const OVER_NECK = 1.7
 
 const pool = []
 /** Your own bubble: { el, text, shown }. */
@@ -114,16 +113,13 @@ function hideLocal() {
  */
 export function placeLocalBubble(camera, width, height) {
   if (!local.el) return
-  const text = localBubble() || emoteById(runtime.creature.emote)?.line
+  const { person } = runtime.player
+  const text = localBubble() || emoteById(person.emote)?.line
   if (!text) {
     hideLocal()
     return
   }
-  const p = runtime.player.position
-  const { head } = runtime.creature
-  if (head.visible) _at.setFromMatrixPosition(head.matrix).y += OVER_NECK + runtime.creature.hatTall
-  else _at.set(p.x, p.y + LOCAL_BUBBLE_HEIGHT, p.z)
-  _at.project(camera)
+  _at.set(person.at.x, person.at.y + LOCAL_BUBBLE_HEIGHT * person.size, person.at.z).project(camera)
   if (_at.z > 1 || Math.abs(_at.x) > 1.2 || Math.abs(_at.y) > 1.2) {
     hideLocal()
     return

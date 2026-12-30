@@ -1,122 +1,84 @@
-import { CylinderGeometry, SphereGeometry, TorusGeometry } from 'three'
-
-import { PRODUCTS, TREADMILLS } from '@shared/balance'
-import { formatNumber } from '@shared/format'
+import { TREADMILLS } from '@shared/balance'
 import { TREADMILL, treadmillZ } from '@shared/world'
 
 import { STYLE } from '../materials'
-import { ICONS } from '../text/glyphs'
 
-/** The colours of each treadmill, north to south. */
-const THEMES = [
-  { frame: '#ffc21c', trim: '#9a5a1e', belt: '#7a3f16', light: '#fff2a0', floor: '#ffc21c', text: '#ffd84a' },
-  { frame: '#e0243c', trim: '#f1f3f8', belt: '#474c58', light: '#ff5a72', floor: '#e0243c', text: '#ff6a7e' },
-  { frame: '#ffd91c', trim: '#1c1d24', belt: '#1c1d24', light: '#ffe95c', floor: '#1c1d24', text: '#ffe53b' },
-  { frame: '#123a5c', trim: '#1fd0ff', belt: '#0e2234', light: '#9af2ff', floor: '#0d2b45', text: '#5fe4ff' },
-  { frame: '#2a1c16', trim: '#ff8a1c', belt: '#3a2114', light: '#ffb84a', floor: '#2a1c16', text: '#ffa62f' },
-  { frame: '#3a1a78', trim: '#b24cff', belt: '#22104a', light: '#e2a8ff', floor: '#3a1a78', text: '#cf86ff' },
-  { frame: '#f6f2ff', trim: '#ff9ad4', belt: '#ffffff', light: '#ffc6ea', floor: '#f6e6ff', text: '#ff8ed0' },
-  { frame: '#0f2a20', trim: '#1fe08a', belt: '#0b1f18', light: '#7dffc4', floor: '#0f2a20', text: '#3dffa0' },
+const { SMOOTH, GLOW, BELT, NEON, STARS, WATER } = STYLE
+
+/** The colours of each treadmill, from the start line down, and what crackles about it; `glow` is its light (MillGlow.jsx). */
+export const MILL_LOOKS = [
+  { frame: '#7a8296', trim: '#59617a', belt: '#4c5264', light: '#7fd4ff', post: '#4a5064' },
+  { frame: '#8dff2a', trim: '#5ac818', belt: '#1f2a1a', light: '#d8ffa0', post: '#6ee01c', extra: skulls, glow: ['#8dff2a', '#d8ffa0'] },
+  { frame: '#9a35f0', trim: '#c86bff', belt: '#2a1048', light: '#ff9af0', post: '#7a1fd0', extra: tongues('#e05cff', '#9a35f0'), glow: ['#c86bff', '#ff9af0'] },
+  { frame: '#5fb8f6', trim: '#d8f6ff', belt: '#a8dcf6', light: '#ffffff', post: '#2f6fd8', extra: flake, glow: ['#7fe9ff', '#ffffff'] },
+  { frame: '#ff5a1c', trim: '#ffb02e', belt: '#ff7a1c', light: '#ffe08a', post: '#8a2a14', beltStyle: NEON, extra: tongues('#ffc21f', '#ff4a14'), glow: ['#ff8a2e', '#ffe14a'] },
+  { frame: '#ffc21f', trim: '#fff08a', belt: '#5a3a0c', light: '#fffbd0', post: '#d88a0c', extra: bolts, glow: ['#ffe53b', '#fffbd0'] },
+  { frame: '#c81428', trim: '#ff3b4a', belt: '#3a060c', light: '#ff8a94', post: '#7a0a18', extra: tongues('#ff3b4a', '#a80c1c'), glow: ['#ff3b4a', '#ff9a8a'] },
+  { frame: '#5a1fd0', trim: '#c84cff', belt: '#1a0a4a', light: '#f0b0ff', post: '#3a1290', beltStyle: STARS, extra: vortex, glow: ['#c84cff', '#ff9af0'] },
+  { frame: '#123a9a', trim: '#2fd0ff', belt: '#0a1c50', light: '#a0f0ff', post: '#0e2a78', beltStyle: STARS, extra: vortex, glow: ['#3fd8ff', '#5f8cff'] },
 ]
 
-const disc = new CylinderGeometry(0.42, 0.42, 0.12, 10).rotateZ(Math.PI / 2)
-const wheel = new CylinderGeometry(1, 1, 0.34, 12).rotateZ(Math.PI / 2)
-const ring = new TorusGeometry(1, 0.2, 6, 16).rotateY(Math.PI / 2)
-const ball = new SphereGeometry(1, 10, 7)
-const arc = new TorusGeometry(1, 0.13, 4, 12, Math.PI).rotateY(Math.PI / 2)
+function skulls(p) {
+  for (const [x, y, z, s] of [[0, 0.52, 0.9, 1], [0.95, 3.3, -2.3, 0.62], [-0.95, 3.3, -2.3, 0.62]]) {
+    const flat = y < 1
+    const put = (dx, dy, w, h, c) => (flat ? p.box(x + dx * s, y, z - dy * s, w * s, 0.04, h * s, c, GLOW) : p.box(x + dx * s, y + (dy - h / 2) * s, z, w * s, h * s, 0.08, c, GLOW))
+    put(0, 0.1, 0.9, 0.7, '#c8ff3a')
+    put(0, -0.38, 0.5, 0.26, '#c8ff3a')
+    for (const e of [-0.2, 0.2]) {
+      if (flat) p.box(x + e * s, y + 0.03, z - 0.05 * s, 0.22 * s, 0.03, 0.26 * s, '#1f2a1a', SMOOTH)
+      else p.box(x + e * s, y - 0.06 * s, z + 0.03, 0.22 * s, 0.26 * s, 0.08, '#1f2a1a', SMOOTH)
+    }
+  }
+}
 
-/** What sits on top of each console, at (x, y, z). */
-const TOPPERS = [
-  // A gear.
-  (p, x, y, z, t) => {
-    p.add(wheel, { position: [x, y + 1.3, z], scale: [1, 1.15, 1.15], color: '#d9861c' })
-    for (let i = 0; i < 8; i += 1) {
-      const a = (i / 8) * Math.PI * 2
-      p.box(x, y + 1.3 + Math.sin(a) * 1.25, z + Math.cos(a) * 1.25, 0.32, 0.42, 0.42, '#d9861c', STYLE.SMOOTH, [-a, 0, 0])
+/** Flames, or anything that licks up round the edges. */
+function tongues(light, deep) {
+  return (p) => {
+    for (const [x, z, h] of [[-1.62, -1.5, 1.3], [-1.66, 0.2, 0.9], [-1.6, 1.7, 1.2], [1.62, -0.9, 1.1], [1.66, 0.9, 1.4], [1.6, 2, 0.8], [-0.9, 2.45, 0.9], [0.5, 2.48, 1.1], [1.3, -2.9, 4.3], [-1.3, -2.9, 4.5]]) {
+      const base = h > 4 ? 3.2 : 0.25
+      p.tube(x, base, z, 0.3, 0.02, h - (h > 4 ? 3.2 : 0), z % 2 > 0.5 ? light : deep, { sides: 4, style: GLOW, rotation: [0, 0, x * 0.06] })
     }
-    p.add(wheel, { position: [x - 0.12, y + 1.3, z], scale: [1, 0.42, 0.42], color: t.frame, style: STYLE.GLOW })
-  },
-  // A dumbbell.
-  (p, x, y, z) => {
-    p.box(x, y + 1, z, 0.24, 0.24, 3, '#c9ced8', STYLE.SMOOTH)
-    for (const s of [-1, 1]) {
-      p.box(x, y + 1, z + s * 0.95, 0.9, 1.5, 0.4, '#e0243c', STYLE.SMOOTH)
-      p.box(x, y + 1, z + s * 1.38, 0.7, 1.1, 0.34, '#5a6172', STYLE.SMOOTH)
-    }
-  },
-  // A wheel.
-  (p, x, y, z, t) => {
-    p.add(ring, { position: [x, y + 1.35, z], scale: 1.05, color: t.trim })
-    for (let i = 0; i < 3; i += 1) p.box(x, y + 1.35, z, 0.2, 2, 0.26, t.frame, STYLE.GLOW, [(i * Math.PI) / 3, 0, 0])
-  },
-  // Rings of light.
-  (p, x, y, z, t) => {
-    p.add(ring, { position: [x, y + 1.35, z], scale: 1.05, color: t.trim, style: STYLE.GLOW })
-    p.add(ball, { position: [x, y + 1.35, z], scale: 0.55, color: t.light, style: STYLE.GLOW })
-  },
-  (p, x, y, z, t) => {
-    p.add(ring, { position: [x, y + 1.35, z], scale: 1.05, color: t.trim, style: STYLE.GLOW })
-    p.add(ball, { position: [x, y + 1.35, z], scale: 0.5, color: t.light, style: STYLE.GLOW })
-  },
-  // A ringed planet.
-  (p, x, y, z, t) => {
-    p.add(ball, { position: [x, y + 1.4, z], scale: 0.85, color: '#a64cf5' })
-    p.add(ring, { position: [x, y + 1.4, z], scale: [1.5, 0.3, 1.5], rotation: [0.35, 0, 0], color: t.light, style: STYLE.GLOW })
-  },
-  // A rainbow between two clouds.
-  (p, x, y, z) => {
-    for (const [i, c] of ['#ff4f6a', '#ffa21f', '#ffe53b', '#5af05a', '#3fc8ff', '#a86cff'].entries()) p.add(arc, { position: [x, y + 0.35, z], scale: [1, 1.9 - i * 0.24, 1.9 - i * 0.24], color: c, style: STYLE.GLOW })
-    for (const s of [-1, 1]) {
-      p.add(ball, { position: [x, y + 0.45, z + s * 1.45], scale: [0.5, 0.5, 0.7], color: '#ffffff' })
-      p.add(ball, { position: [x, y + 0.75, z + s * 1.35], scale: 0.42, color: '#ffffff' })
-    }
-  },
-  // A terminal.
-  (p, x, y, z, t) => {
-    p.box(x, y + 1.2, z, 0.4, 1.9, 2.5, t.belt, STYLE.SMOOTH)
-    p.box(x - 0.22, y + 1.2, z, 0.06, 1.6, 2.2, '#04120c', STYLE.SMOOTH)
-    p.box(x, y + 0.15, z, 0.5, 0.35, 0.8, t.trim, STYLE.GLOW)
-  },
-]
+  }
+}
 
-/** The eight treadmills: boxes into `set`, round parts into `props`, words into `text`. */
-export function buildTreadmills(set, props, text) {
-  TREADMILLS.forEach((mill, i) => {
-    const t = THEMES[i]
-    const z = treadmillZ(i)
-    const { minX, height } = TREADMILL
-    const end = 35.6
-    const mid = (minX + end) / 2
-    // The slab it stands on, then the deck and its belt.
-    set.addOn(28.6, 0, z, 14.6, 0.1, TREADMILL.pitch - 0.5, t.floor, STYLE.STUDS)
-    set.addOn(mid, 0, z, end - minX, height - 0.04, 4.6, t.frame, STYLE.STUDS)
-    set.addOn(mid - 1.5, height - 0.05, z, end - minX - 3, 0.05, 3, t.belt, i === 6 ? STYLE.RAINBOW : STYLE.BELT)
-    set.addOn(minX + 0.2, 0, z, 0.5, height + 0.04, 4.7, t.trim)
-    for (const s of [-1, 1]) {
-      set.addOn(mid - 1, height - 0.02, z + s * 1.9, end - minX - 2, 0.34, 0.62, t.frame)
-      set.addOn(mid - 1, height + 0.3, z + s * 1.9, end - minX - 2.2, 0.06, 0.2, t.trim, STYLE.GLOW)
-      // Handrails.
-      set.addOn(29.6, height, z + s * 2, 0.26, 1.7, 0.26, t.trim)
-      set.add(31.4, height + 1.75, z + s * 2, 4, 0.3, 0.34, t.frame)
-      // The console's pillars.
-      set.addOn(34, 0, z + s * 1.75, 1.3, 6, 0.8, t.frame)
-      set.addOn(33.3, height, z + s * 1.75, 0.12, 5, 0.26, t.trim, STYLE.GLOW)
-    }
-    set.addOn(34.15, 0, z, 0.9, 5.6, 2.8, t.trim)
-    set.addOn(34, 5.7, z, 1.8, 0.6, 5, t.frame)
-    set.addOn(34, 6.3, z, 1.3, 0.3, 4.2, t.trim)
-    // Its screen and the lights under it.
-    set.add(33.68, 4.35, z, 0.1, 1.7, 2.4, '#101218', STYLE.SMOOTH)
-    for (const [k, r] of [[-1, 0.85], [0, 1.1], [1, 0.85]]) props.add(disc, { position: [33.7, 2.6, z + k * 0.85], scale: r, color: t.light, style: STYLE.GLOW })
-    TOPPERS[i](props, 34, 6.55, z, t)
+function flake(p) {
+  for (let i = 0; i < 3; i += 1) p.box(0, 0.51, 0.7, 0.2, 0.03 + i * 0.012, 2, '#ffffff', GLOW, (i * Math.PI) / 3)
+  for (const x of [-1.2, -0.4, 0.4, 1.2]) p.tube(x, 2.9, -2.3, 0.13, 0.02, 0.55, '#d8f6ff', { sides: 4, style: GLOW, rotation: [Math.PI, 0, 0] })
+}
 
-    text.flat({ lines: [{ text: `x${mill.mult}`, size: 1.35, fill: t.text }], at: [33.6, 4.35, z], right: [0, 0, 1], maxWidth: 2.1 })
-    if (i === 7) text.flat({ lines: [{ text: '</>', size: 1.2, fill: '#3dffa0' }], at: [33.74, 7.75, z], right: [0, 0, 1] })
-    const lines = []
-    if (mill.tag) lines.push({ text: mill.tag, size: 0.7, fill: t.text })
-    lines.push({ text: `x${mill.mult} Legs`, size: 1.15, fill: t.text })
-    if (mill.rebirths) lines.push({ text: `${ICONS.lock} ${mill.rebirths} Rebirth${mill.rebirths > 1 ? 's' : ''}`, size: 0.75 })
-    else if (mill.sku) lines.push({ text: `${ICONS.trophy} ${formatNumber(PRODUCTS[mill.sku].wins)}`, size: 0.8 })
-    text.billboard({ lines, at: [33.4, 11.2, z], fade: 75 })
+function bolts(p) {
+  for (const [x, y, z, s, r] of [[-1.75, 1, 1.6, 1, 0.3], [1.8, 1.2, 0.2, 1.2, -0.4], [-1.8, 1.6, -1, 1.3, 0.5], [1.5, 4.2, -2.7, 1.2, -0.3], [-1.4, 4.3, -2.7, 1, 0.4], [0.2, 0.7, 2.6, 0.9, 1.2]]) {
+    p.slab(x, y, z, 0.13, 1.1 * s, 0.13, '#fff08a', [0, 0.4, r], GLOW)
+    p.slab(x + 0.25 * s, y + 0.75 * s, z, 0.13, 0.8 * s, 0.13, '#ffd21f', [0, 0.4, r - 1], GLOW)
+  }
+}
+
+/** The dark middle of a vortex over the console; its arms turn round it in MillGlow.jsx. */
+function vortex(p) {
+  p.tube(0, 4.7, -3, 0.62, 0.62, 0.12, '#0c0620', { sides: 10, style: GLOW, rotation: [Math.PI / 2, 0, 0] })
+}
+
+/** The treadmills, each on the deck (of colour `floor`), its runner facing west. */
+export function buildTreadmills(pen, floor) {
+  TREADMILLS.forEach((_, i) => {
+    const t = MILL_LOOKS[i]
+    const { h, long, wide } = TREADMILL
+    // The last has a floor of its own, edged in light.
+    if (i === TREADMILLS.length - 1) pen.at(TREADMILL.x, treadmillZ(i), 1, Math.PI / 2).box(0, 0.25, 0.1, 5.6, 0.06, 7.4, '#ff5cf0', GLOW).box(0, 0.25, 0.1, 5.1, 0.1, 6.9, '#8a1fd8', WATER)
+    pen.at(TREADMILL.x, treadmillZ(i), 1, Math.PI / 2)
+    pen.shade(() => {
+      pen.box(0, 0.05, 0, wide + 0.3, h - 0.16, long + 0.3, t.trim)
+      pen.box(0, 0.06, 0, wide - 0.6, h - 0.06, long, t.belt, t.beltStyle ?? BELT)
+      for (const s of [-1, 1]) {
+        pen.box(s * (wide / 2 - 0.12), 0.06, 0, 0.42, h + 0.12, long + 0.1, t.frame)
+        pen.box(s * (wide / 2 - 0.2), 0.06, -2.75, 0.5, 3, 0.5, t.post)
+        pen.slab(s * (wide / 2 - 0.2), 1.9, -2.1, 0.24, 0.24, 1.6, t.frame, [0.25, 0, 0], SMOOTH)
+      }
+      // The console and its screen.
+      pen.box(0, 2.3, -2.85, wide - 0.9, 0.35, 0.36, t.post)
+      pen.slab(0, 3.25, -2.75, wide + 0.4, 1.15, 0.5, t.frame, [-0.35, 0, 0])
+      pen.slab(0, 3.33, -2.53, wide - 0.8, 0.72, 0.2, t.light, [-0.35, 0, 0], GLOW)
+    }, floor, { y: 0.25, maxX: -11.3 })
+    t.extra?.(pen)
   })
 }
