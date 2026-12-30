@@ -148,7 +148,8 @@ look finished, not like something is missing. Use the cheap techniques already h
 - **Free things** (chest, gifts, wheel) pay in runs of your best stage and in your own steps (`giftOf`), so
   they stay worth it.
 - **Mini games** (`ui/minigames/`) are for while you train: they give nothing.
-- **Sound is made in code, no files** (`client/src/audio/`). Your feet are one calm pit-pat: whatever is heard
+- **Sound is made in code, no files** (`client/src/audio/`). Your feet are a soft brush with a small wooden
+  knock in it, wandering over five notes of the music's key, lighter when you run (`steps.js`): whatever is heard
   often stays well under the music, with nothing low and nothing strictly in time (that's a drum).
 - **Emotes** (keys G and 1-8): a pose in `body/poses.js`, a sound in `sfx.js`, a face in `icons.js`. The id goes
   along with the position (`e`), and the server passes on only ids it knows.
