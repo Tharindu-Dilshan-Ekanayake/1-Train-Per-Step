@@ -182,8 +182,8 @@ export function onMutedChange(listener) {
 
 // --- Running on a treadmill: your feet ------------------------------------
 
-/** Seconds between patters. */
-const PATTER = 0.26
+/** Seconds between patters, give or take a little. */
+const PATTER = 0.29
 let feet = null
 
 /** Starts the patter of your feet under you, scheduled a little ahead on the audio clock. */
@@ -194,8 +194,8 @@ function treadmillStart() {
   const schedule = () => {
     next = Math.max(next, ctx.currentTime + 0.02)
     while (next < ctx.currentTime + 0.35) {
-      foot(next, n % 2 ? 0.4 : 0.6)
-      next += PATTER
+      foot(next, n % 2 ? 0.42 : 0.55, true)
+      next += PATTER * (0.95 + Math.random() * 0.12)
       n += 1
     }
   }
@@ -396,9 +396,9 @@ export const sfx = {
   emote(id, far = false) {
     if (EMOTE_SOUNDS[id] && ready(far ? 'emoteFar' : 'emote', far ? 500 : 150)) EMOTE_SOUNDS[id](far ? 0.4 : 1)
   },
-  /** One of your own feet (steps.js). */
-  step(loud) {
-    if (ready('step', 60)) foot(ctx.currentTime, loud)
+  /** One of your own feet (steps.js), walking or `running`. */
+  step(loud, running) {
+    if (ready('step', 60)) foot(ctx.currentTime, loud, running)
   },
   /** Over the start line: whatever chases you turns its engine over and pulls away. */
   engine() {

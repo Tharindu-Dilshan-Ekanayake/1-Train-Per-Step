@@ -1,16 +1,20 @@
 import { sfx } from '../audio/sfx'
+import { RUN_SPEED, WALK_SPEED } from '@shared/run'
 
 /**
- * Your feet, heard: one calm sound (audio/steps.js) for every floor. Yours only: sixteen
- * players' feet at once is just noise.
+ * Your feet, heard: one calm sound (audio/steps.js) for every floor, lighter when you run.
+ * Yours only: sixteen players' feet at once is just noise.
  */
 
-/** One step is heard every so many metres, or every so many seconds if that's longer. */
-const STEP = 2.1
-const QUICKEST = 0.24
+/** Seconds from one step to the next: this long standing nearly still, less for every m/s, never under the last. */
+const SLOWEST = 0.44
+const PER_SPEED = 0.0088
+const QUICKEST = 0.25
+/** Faster than this is running. */
+const RUNNING = (WALK_SPEED + RUN_SPEED) / 2
 /** On a long way they fade to this much, over about so many steps; standing still brings them back. */
-const FADED = 0.45
-const FADE_STEPS = 10
+const FADED = 0.6
+const FADE_STEPS = 14
 
 /** How far towards the next step; how many so far; and how rested your ears are (0-1). */
 let gone = 0
@@ -28,11 +32,11 @@ export function footsteps(m, dt) {
     fresh = Math.min(1, fresh + dt)
     return
   }
-  gone += (m.speed * dt) / Math.max(STEP, m.speed * QUICKEST)
+  gone += dt / Math.max(QUICKEST, SLOWEST - m.speed * PER_SPEED)
   if (gone < 1) return
   // Never quite in time: feet that keep time are a drum.
-  gone = -0.2 * Math.random()
+  gone = -0.15 * Math.random()
   count += 1
   fresh -= fresh / FADE_STEPS
-  sfx.step((FADED + (1 - FADED) * fresh) * (count % 2 ? 1 : 0.7))
+  sfx.step((FADED + (1 - FADED) * fresh) * (count % 2 ? 1 : 0.78), m.speed > RUNNING)
 }
