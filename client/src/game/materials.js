@@ -23,11 +23,11 @@ import { LIGHTS } from './sceneStyle'
 export const STYLE = {
   /** Plain colour with studs. */
   STUDS: 0,
-  /** Big 4 m checker blocks of the colour and a deeper one: yard walls, side walls. */
+  /** Big 3.75 m checker blocks of the colour and a deeper one: yard walls, side walls. */
   CHECKER: 1,
-  /** The lawn: 6 m squares of two close greens. */
+  /** Floors - lawn, road, paths: 2.5 m squares, four studs across, of two close shades. */
   LAWN: 2,
-  /** Horizontal bands up a wall, two close shades: the walls you climb. */
+  /** Horizontal bands up a wall, two close shades: cliffs, towers. */
   BANDS: 3,
   /** Plain, no pattern. */
   SMOOTH: 4,
@@ -35,9 +35,9 @@ export const STYLE = {
   GLOW: 5,
   /** Planks across the floor, light and dark. */
   PLANK: 6,
-  /** Treadmill belt: ribs sliding west (back under an east-facing runner). */
+  /** Treadmill belt: ribs sliding east (back under a west-facing runner). */
   BELT: 7,
-  /** The deadly floor of Stages 7 and 15: glowing goo, flowing in waves of the colour and white. */
+  /** Glowing goo, flowing in waves of the colour and white: lava, slime. */
   NEON: 8,
   /** Vertical stripes (along X) of the colour and cream: roof undersides, wallpaper. */
   STRIPES: 9,
@@ -57,18 +57,21 @@ const MOVING = new Set([STYLE.BELT, STYLE.NEON, STYLE.WATER, STYLE.STARS, STYLE.
 export const isMoving = (style) => MOVING.has(style)
 
 /**
- * One stud a cell, drawn the way the light catches it: a dark "L" at its lower left.
- * Fades to its average once cells shrink to a few pixels, so distant walls don't shimmer.
+ * One round stud a cell, as on a toy brick: its upper left edge catches the light, its lower
+ * right one is in the shade and throws a little shadow. Fades to its average once cells
+ * shrink to a few pixels, so distant ground doesn't shimmer.
  */
 export const studGLSL = /* glsl */ `
   float toyStud(vec2 p) {
     vec2 w = fwidth(p);
     float aa = max(max(w.x, w.y), 1e-4);
-    vec2 c = fract(p) - vec2(0.36);
-    float side = max(abs(c.x) - 0.035, abs(c.y - 0.13) - 0.165);
-    float foot = max(abs(c.y) - 0.035, abs(c.x - 0.13) - 0.165);
-    float mark = 1.0 - smoothstep(-0.5 * aa, 0.5 * aa + 0.012, min(side, foot));
-    return 1.0 - mix(mark * 0.36, 0.035, smoothstep(0.12, 0.3, aa));
+    vec2 c = fract(p) - 0.5;
+    float r = length(c);
+    float disc = 1.0 - smoothstep(0.3 - aa, 0.3 + aa, r);
+    float shade = 1.0 - smoothstep(0.31 - aa, 0.34 + aa, length(c - vec2(0.055, -0.055)));
+    float rim = disc * smoothstep(0.2 - aa, 0.27, r) * (c.y - c.x) / max(r, 0.05);
+    float mark = disc * 0.05 + rim * 0.2 - shade * (1.0 - disc) * 0.42;
+    return 1.0 + mix(mark, -0.02, smoothstep(0.14, 0.34, aa));
   }
 `
 
@@ -106,9 +109,13 @@ const placeGLSL = /* glsl */ `
   toyN = normalize(mat3(modelMatrix) * toyN);
 `
 
-const STUD_SCALE = 1.12
+const STUD_SCALE = 1.6
 
 const stillVertexHead = /* glsl */ `
+  // Deeper colours, for nothing: worked out at the corners.
+  vec3 toyVivid(vec3 c) {
+    return max(vec3(0.0), mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.22));
+  }
   attribute float aStyle;
   varying vec3 vToyEven;
   varying vec3 vToyOdd;
@@ -135,7 +142,7 @@ const stillVertexBody = /* glsl */ `
     bool level = an.y > 0.5;
     // Planar projection along the dominant axis keeps studs square on every face.
     vec2 stud = level ? vec2(at.x, -at.z) : (an.x > 0.5 ? at.zy : at.xy);
-    vec3 even = vColor.rgb;
+    vec3 even = toyVivid(vColor.rgb);
     vec3 odd = even;
     vec3 cell = vec3(0.5);
     float flip = 2.0;
@@ -144,13 +151,13 @@ const stillVertexBody = /* glsl */ `
     if (style < 1.0) {
       // Studs only.
     } else if (style < 2.0) {
-      cell = inside / 4.0 + 0.001;
+      cell = inside / 3.75 + 0.001;
       odd *= vec3(0.8, 0.66, 0.56);
       // A few squares break the rhythm, as if the blocks had been put up by hand.
       flip = 0.82;
     } else if (style < 3.0) {
-      cell.xz = at.xz / 6.0;
-      even *= 0.86;
+      cell.xz = at.xz / 2.5;
+      even *= 0.76;
     } else if (style < 4.0) {
       cell.y = at.y / 3.2;
       even *= level ? 1.0 : 0.88;
@@ -265,7 +272,7 @@ const movingFragmentBody = /* glsl */ `
     if (style < 8.0) {
       if (level) {
         float w = fwidth(vToyPos.x);
-        float rib = smoothstep(0.55, 0.62, fract(vToyPos.x * 1.1 + uTime * 2.6));
+        float rib = smoothstep(0.55, 0.62, fract(vToyPos.x * 1.1 - uTime * 2.6));
         col = mix(col, col * 0.25, rib * (1.0 - smoothstep(0.2, 0.5, w)));
       }
     } else if (style < 9.0) {
@@ -320,7 +327,7 @@ function createToyMaterial({ lit, moving = false, opacity = 1 }) {
     // Still colours leave their corners ready for the screen.
     if (!lit && !moving) shader.fragmentShader = shader.fragmentShader.replace('#include <colorspace_fragment>', '')
   }
-  material.customProgramCacheKey = () => `toy-v5-${lit ? 'lit' : 'flat'}-${moving ? 'moving' : 'still'}`
+  material.customProgramCacheKey = () => `toy-v7-${lit ? 'lit' : 'flat'}-${moving ? 'moving' : 'still'}`
   return material
 }
 
@@ -328,7 +335,7 @@ function createToyMaterial({ lit, moving = false, opacity = 1 }) {
  * The shared toy materials. Everything toy-styled - blocks, props, arrows, trophies,
  * confetti - is drawn as instances through `toy`, so it compiles to a single shader program
  * however many systems use it; blocks whose pattern moves go through `moving`. `glass` is
- * `toy`, see-through: the red glass of Stage 8.
+ * `toy`, see-through.
  *
  * Created lazily, for the graphics level there is now: a new one rebuilds the whole view.
  */

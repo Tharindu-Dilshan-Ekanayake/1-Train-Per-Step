@@ -1,138 +1,164 @@
-import { SphereGeometry } from 'three'
+import { ExtrudeGeometry, Shape } from 'three'
 
-import { BODIES } from '@shared/balance'
+import { EGGS, TREADMILLS, UPGRADES } from '@shared/balance'
 import { formatNumber } from '@shared/format'
-import { BOARD, BODY_STANDS, LEADERBOARDS, LOBBY, LOBBY_SOLIDS, STAND, TREES } from '@shared/world'
+import { BOARD, CHEST, EGG_SPOTS, FLOORS, LEADERBOARDS, PATH, PORTAL, ROAD_W, STALL, TREADMILL, treadmillZ, UPGRADE, upgradeSpot } from '@shared/world'
 
 import { STYLE } from '../materials'
-import { PALETTE } from '../sceneStyle'
 import { ICONS } from '../text/glyphs'
-import { paintSolid } from './looks'
+import { buildEggs } from './eggs'
 import { pave } from './paving'
+import { floorGeometry } from './pen'
+import { PROPS } from './props'
 import { buildTreadmills } from './treadmills'
 
-const ball = new SphereGeometry(1, 8, 6)
+const { SMOOTH, GLOW, STARS, LAWN } = STYLE
 
-/** Width of the lavender kerb round every path. */
-const KERB = 0.45
+const LAWN_GREEN = '#5fd22c'
+const DIRT = '#9a4a2a'
+const GREY = '#8b91a1'
+const STONE = '#7c8394'
+const RIM = '#4a5064'
+const HALF = Math.PI / 2
 
-/** The yard's ground, all of it: lawn, paths up the middle and across, the bodies' aisle. */
-function ground() {
-  const { minX, maxX, minZ, maxZ } = LOBBY
-  const kerb = ([x0, x1, z0, z1]) => [x0 - KERB, x1 + KERB, z0 - KERB, z1 + KERB]
-  const middle = [-4.6, 4.6, minZ, 30]
-  const gate = [-10, 10, minZ, -30.5]
-  const east = [4.6, 20.4, -4, 4]
-  const aisle = [-35.6, -13.4, -26, 26]
-  const west = [aisle[1] + KERB, -4.6, -4, 4]
-  return pave(
-    [minX, maxX, minZ, maxZ],
-    [
-      { at: [minX, maxX, minZ, maxZ], color: PALETTE.lawn, style: STYLE.LAWN },
-      ...[middle, gate, east, aisle, west].map((at) => ({ at: kerb(at), color: PALETTE.pathEdge })),
-      { at: aisle, color: PALETTE.aisle },
-      ...[middle, gate, east, west].map((at) => ({ at, color: PALETTE.path })),
-    ],
-  )
+/** How far the lobby's ground reaches: well past where you can walk, out into the haze. */
+const AREA = [-110, 110, 0, 170]
+
+/** Lawn, the grey path down the middle, and the brown forecourt before the start line. */
+function ground(pen) {
+  const layers = [
+    { at: AREA, color: LAWN_GREEN },
+    { at: [-19, 19, 0, PATH.z0], color: DIRT },
+    { at: [-PATH.half, PATH.half, PATH.z0, PATH.z1 + 2.6], color: GREY },
+    // Across the path's foot, to the stall and the chest.
+    { at: [-24, 32, 74.5, 79.6], color: GREY },
+  ]
+  pen.at(0, 0)
+  pave(AREA, layers).forEach((rects, i) => pen.shape(floorGeometry(rects), { color: layers[i].color, style: LAWN }))
 }
 
-function tree(set, { x, z, s }) {
-  set.addOn(x, 0, z, 1.5 * s, 3.4 * s, 1.5 * s, PALETTE.trunk)
-  set.addOn(x, 3 * s, z, 5 * s, 3.6 * s, 5 * s, PALETTE.leaf)
-  set.addOn(x, 6.6 * s, z, 3.4 * s, 2 * s, 3.4 * s, PALETTE.leafDark)
-  set.addOn(x, 8.6 * s, z, 1.7 * s, 1 * s, 1.7 * s, PALETTE.leaf)
+/** An arrow lying flat, pointing north. */
+function arrowShape() {
+  const shape = new Shape()
+  ;[[0, 2.6], [2.2, 0.3], [0.95, 0.3], [0.95, -2.3], [-0.95, -2.3], [-0.95, 0.3], [-2.2, 0.3]].forEach(([x, y], i) => (i ? shape.lineTo(x, y) : shape.moveTo(x, y)))
+  shape.closePath()
+  const g = new ExtrudeGeometry(shape, { depth: 0.09, bevelEnabled: false }).rotateX(-HALF)
+  if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i))
+  return g
 }
+
+/** What stands about: [prop, x, z, size, yaw, options]. */
+const SCENERY = [
+  ['house', -36, 30, 1.25, HALF], ['stall', -33, 45, 1.1, HALF, { a: '#ffd21f', wood: '#c8622a' }], ['barn', 36.5, 41, 1.12, -HALF], ['windmill', 33.5, 63.5, 1.15, -HALF - 0.5],
+  ['stall', STALL.x, STALL.z + 1.2, 1, Math.PI],
+  ['cart', -28, 38, 1, 0.6], ['cart', 27.5, 32, 1.05, -0.7, { load: '#ffd03a' }], ['cart', -27.5, 66, 1, 2.2], ['hay', 29, 50, 1.1, 0.5], ['hay', 27.4, 28, 1, 1.2],
+  ['bunting', -28, 20, 1.1, 1.2], ['bunting', 28, 23, 1.1, -0.6], ['bunting', -24, 76.5, 1, 0.2], ['bunting', 34, 76, 1.1, -0.9], ['bunting', -40, 58, 1.1, 1.3],
+  ['signpost', -26, 12, 1, 0.5], ['signpost', 26, 68, 1, -0.6], ['signpost', -30, 56, 1, 1.1],
+  ['fence', -24, 1.2, 1, 0], ['fence', -31, 1.2, 1, 0], ['fence', -38, 1.2, 1, 0], ['fence', 38, 1.2, 1, 0], ['fence', 28, 54, 1, HALF], ['fence', -30, 34, 1, HALF], ['fence', 28.5, 37, 1, HALF], ['fence', -27, 50, 1, HALF], ['fence', 40, 70, 1, 0.2], ['fence', -36, 88, 1, 0.5],
+  ['flowers', -26, 26, 1.2, 0], ['flowers', -30, 41, 1.1, 1], ['flowers', 25.5, 44, 1.2, 0], ['flowers', 25, 57, 1.1, 2], ['flowers', -9.6, 24, 1, 1], ['flowers', 9.1, 38, 0.8, 0, { color: '#ff5f5f' }], ['flowers', -9.5, 52, 1, 2, { color: '#8a6cff' }], ['flowers', 26, 14, 1.2, 0], ['flowers', -34, 70, 1.2, 1], ['flowers', -20, 6, 1.1, 0], ['flowers', 21.5, 88, 1.2, 0], ['flowers', 38, 90, 1.2, 1],
+  ['bush', -30, 15, 1.1, 0.4], ['bush', -40, 40, 1.2, 1], ['bush', 27, 18.5, 1, 2], ['bush', 41, 55, 1.2, 0.3], ['bush', -25, 90, 1.1, 1], ['bush', 22, 94, 1.2, 2], ['bush', -41, 14, 1.2, 0.2],
+  ['rock', -35, 63, 1.1, 0.5, { color: '#3f62b8' }], ['rock', 40, 30, 1.2, 1, { color: '#3f62b8' }], ['rock', -39, 80, 1.3, 2, { color: '#3f62b8' }], ['rock', 24.5, 72, 0.8, 0, { color: '#3f62b8' }],
+  ['grass', -24.6, 32, 1.4, 0], ['grass', -25, 46, 1.4, 1], ['grass', 24.6, 26, 1.4, 0], ['grass', 25, 62, 1.4, 1], ['grass', -32, 74, 1.4, 2], ['grass', 36, 20, 1.4, 0],
+  // Beyond where you can walk.
+  ...[[-49, 8], [-53, 24], [-48, 47], [-55, 60], [-49, 78], [-46, 96], [-30, 106], [-12, 109], [10, 111], [27, 106], [47, 98], [50, 82], [49, 56], [54, 36], [48, 18], [56, 6]].map(([x, z], i) => ['tree', x, z, 1.25 + (i % 3) * 0.22, i, i % 2 ? { fruit: '#ff2f3f' } : undefined]),
+  ...[[-60, 40], [-58, 88], [-22, 120], [20, 122], [62, 70], [60, 24]].map(([x, z]) => ['pine', x, z, 1.8, 0]),
+  ...[[-86, 20, 1.6], [-92, 70, 1.9], [-70, 118, 1.7], [-24, 142, 1.8], [30, 146, 2], [76, 122, 1.7], [94, 74, 1.9], [88, 26, 1.5]].map(([x, z, s], i) => ['hill', x, z, s, i]),
+  ['tower', -64, 66, 1.4, HALF, { wall: '#c8622a', trim: '#7a3c1c' }], ['tower', 66, 48, 1.4, -HALF, { wall: '#c8622a', trim: '#7a3c1c' }],
+  ['mesa', -100, 104, 2, 0, { color: '#3f7ad0', top: '#5fa0e8' }], ['mesa', 102, 104, 2.2, 1, { color: '#3f7ad0', top: '#5fa0e8' }], ['mesa', 2, 162, 2.3, 1, { color: '#3f7ad0', top: '#5fa0e8' }],
+  ['peak', -60, 156, 1.7, 0], ['peak', 64, 160, 1.8, 1], ['peak', -106, 44, 1.5, 2],
+]
 
 export const BOARD_LOOKS = {
-  wins: { title: 'Most Wins', frame: '#ffcf1c', face: '#ff9f12', trim: '#ff8a00' },
-  rebirths: { title: 'Most Rebirths', frame: '#e23cff', face: '#a81fd6', trim: '#8a12b8' },
-  playtime: { title: 'Most Playtime', frame: '#24a8ff', face: '#1573d8', trim: '#0f58b0' },
+  rebirths: { title: 'Most Rebirths', face: '#2c2420' },
 }
+/** Height of a board's lower edge. */
+export const BOARD_Y = 1.1
 
-/** How a sign's words lean back on its board. */
-export const SIGN_TILT = 0.55
-export const signAt = (stand) => ({ x: stand.x, y: 0.95, z: stand.z + STAND.d / 2 - 0.25 })
+/** Everything in the lobby that never changes, into `pen`, and its words into `text`. */
+export function buildLobby(pen, text) {
+  // The start line.
+  pen.at(0, 0)
+  const squares = 10
+  const size = (ROAD_W * 2) / squares
+  for (let i = 0; i < squares; i += 1) for (let k = 0; k < 2; k += 1) pen.box(-ROAD_W + (i + 0.5) * size, 0, 0.9 + k * size, size, 0.05, size, (i + k) % 2 ? '#22242c' : '#f4f6fa')
 
-/**
- * The yard: walls, trees, treadmills, body stands and leaderboard frames. Boxes into
- * `set`, round things into `props`, words that never change into `text`. Returns the
- * ground, a geometry of its own.
- */
-export function buildLobby(set, props, text) {
-  for (const solid of LOBBY_SOLIDS) {
-    paintSolid(solid, set, set)
-    if (solid.look !== 'yardWall') continue
-    // Grass along the top of the walls.
-    const w = solid.maxX - solid.minX
-    const d = solid.maxZ - solid.minZ
-    set.addOn((solid.minX + solid.maxX) / 2, LOBBY.wall, (solid.minZ + solid.maxZ) / 2, w + (w > d ? 0 : 0.7), 0.7, d + (d > w ? 0 : 0.7), PALETTE.lip)
+  // Arrows on the path: gold ones the way to go, pale ones to either side.
+  const arrow = arrowShape()
+  for (const [x, z, yaw, gold] of [[0, 21, 0, true], [0, 45, 0, true], [0, 66, Math.PI, true], [-4.4, 36, HALF], [4.4, 36, -HALF], [-4.4, 56, HALF], [4.4, 56, -HALF], [-12, 77, HALF], [13, 77, -HALF]]) {
+    pen.at(x, z, 0.6, yaw).shape(arrow, { color: gold ? '#ffb81f' : '#cfd4de', style: STYLE.STUDS })
   }
 
-  // Pale chevrons along the path, pointing the way.
-  for (const s of [-1, 1]) for (let i = 0; i < 6; i += 1) set.add(s * 0.82, 0, 20 - i * 9, 0.5, 0.06, 2.3, '#fdf3a4', STYLE.SMOOTH, s * 0.85)
-
-  // The body shelves: a white block for each.
-  BODY_STANDS.forEach((s, i) => {
-    const body = BODIES[i]
-    if (s.premium) {
-      set.addOn(s.x, 0, s.z, 6.8, 0.16, 6.8, body.color, STYLE.GLOW)
-      set.addOn(s.x, 0, s.z, 6, 0.3, 6, '#1d2036', STYLE.STARS)
-      for (let k = 0; k < 6; k += 1) {
-        const a = (k / 6) * Math.PI * 2
-        props.add(ball, { position: [s.x + Math.cos(a) * 3.1, 1.1 + (k % 3) * 0.9, s.z + Math.sin(a) * 3.1], scale: 0.2, color: body.color, style: STYLE.GLOW })
-      }
-      const perks = `+${body.legs} LEGS • +${Math.round((body.grip - 1) * 100)}% GRIP • +${Math.round((body.speed - 1) * 100)}% SPEED`
-      text.billboard({
-        at: [s.x, 5.9, s.z],
-        fade: 60,
-        lines: [
-          { text: body.tag, size: 0.6, fill: '#ffb02e' },
-          { text: body.name.toUpperCase(), size: 1.35, fill: body.color },
-          { text: perks, size: 0.55 },
-          { parts: [{ text: 'ONLY ', rainbow: true }, { text: `${ICONS.trophy}${formatNumber(body.price)}`, fill: '#ffe53b' }], size: 0.95 },
-        ],
-      })
-      return
-    }
-    set.addOn(s.x, 0, s.z, STAND.w, STAND.h, STAND.d, PALETTE.stand)
-    const sign = signAt(s)
-    set.add(sign.x, sign.y, sign.z, 5, 0.95, 0.12, '#23262f', STYLE.SMOOTH, 0, -SIGN_TILT)
-    set.add(sign.x, sign.y + 0.02, sign.z + 0.04, 4.8, 0.76, 0.12, body.color, STYLE.SMOOTH, 0, -SIGN_TILT)
-    for (const k of [-1, 1]) set.addOn(sign.x + k * 1.7, STAND.h, sign.z - 0.1, 0.14, 0.4, 0.14, '#3a3d48', STYLE.SMOOTH)
+  // The grey decks under the treadmills and the pads, and the steps to the eggs.
+  pen.at(0, 0)
+  FLOORS.forEach(([x0, x1, z0, z1, h]) => {
+    if (h === TREADMILL.h) return
+    const deck = h === 0.25
+    pen.box((x0 + x1) / 2, 0, (z0 + z1) / 2, x1 - x0, h, z1 - z0, deck ? '#767c8e' : STONE, deck ? LAWN : STYLE.STUDS)
+    if (deck) for (const s of [x0, x1]) pen.box(s, 0, (z0 + z1) / 2, 0.5, h + 0.08, z1 - z0 + 0.5, RIM)
   })
 
-  for (const board of LEADERBOARDS) {
-    const look = BOARD_LOOKS[board.id]
-    const { x, z, face } = board
-    set.addOn(x, 0, z, BOARD.w + 2.6, 0.9, 3.4, look.frame)
-    set.addOn(x, 0.9, z, BOARD.w + 1.4, 0.7, 2.5, look.trim)
-    set.addOn(x, 1.6, z, BOARD.w + 0.8, BOARD.h + 0.7, 1.1, look.frame)
-    set.add(x, 1.95 + BOARD.h / 2, z + face * 0.56, BOARD.w, BOARD.h, 0.06, look.face, STYLE.SMOOTH)
-    set.addOn(x, 2.3 + BOARD.h, z, BOARD.w + 2, 0.8, 1.7, look.trim)
-    set.addOn(x, 3.1 + BOARD.h, z, BOARD.w + 1.2, 0.5, 1.4, look.frame)
+  buildTreadmills(pen, '#767c8e')
+  buildEggs(pen)
+  for (const [name, x, z, s, yaw, options] of SCENERY) {
+    pen.at(x, z, s, yaw)
+    // Nobody sees the shadow of a hill.
+    if (Math.abs(x) > 58 || z > 112) PROPS[name](pen, options)
+    else pen.shade((p) => PROPS[name](p, options), LAWN_GREEN, { maxX: x < -23 ? -23.2 : Infinity })
   }
 
-  for (const t of TREES) tree(set, t)
-  buildTreadmills(set, props, text)
-  return ground()
+  // The daily chest, on gold.
+  pen.at(CHEST.x, CHEST.z)
+  pen.tube(0, 0, 0, 2.9, 2.7, 0.3, '#ffb81f', { sides: 12, style: GLOW }).tube(0, 0.3, 0, 2.3, 2.2, 0.16, '#fff08a', { sides: 12, style: GLOW })
+  pen.at(CHEST.x, CHEST.z, 1.35, Math.PI + 0.35, 0.46).shade((p) => PROPS.chest(p), LAWN_GREEN)
+
+  // The way to World 2, shut.
+  pen.at(PORTAL.x, PORTAL.z + 1.2, 1, Math.PI)
+  pen.box(0, 0, 0, 7.4, 0.5, 2.6, STONE).box(0, 0.5, 0, 5.6, 7.4, 0.9, '#15151c').box(0, 1, 0.1, 4.4, 6.3, 0.9, '#cfd4de', SMOOTH).box(0, 1.15, 0.2, 4.1, 6, 0.85, '#0c0c14', STARS)
+
+  // The boards of the best, in dark wood.
+  for (const { x, z, face } of LEADERBOARDS) {
+    pen.at(x, z)
+    pen.box(0, 0, 0, BOARD.w + 1, BOARD_Y - 0.1, 1.2, '#4a3226')
+    pen.shade((p) => p.box(0, BOARD_Y - 0.3, 0, BOARD.w + 0.9, BOARD.h + 0.6, 0.8, '#5a3c2c'), DIRT, { maxX: 18.8, minZ: 0.1 })
+    pen.box(0, BOARD_Y + BOARD.h + 0.2, 0, BOARD.w + 1.4, 0.7, 1.1, '#7a5238')
+    pen.box(0, BOARD_Y, face * 0.1, BOARD.w, BOARD.h, 0.7, '#2c2420', SMOOTH)
+  }
+
+  text.billboard({ at: [0, 9.8, 93], fade: 160, lines: [{ text: 'EGGS', size: 4.4, fill: '#ff9a2e' }] })
+  text.billboard({ at: [TREADMILL.x - 8, 11.5, 45], fade: 160, lines: [{ text: 'TRAIN', size: 4.4, fill: '#ffe53b' }] })
+  text.billboard({ at: [UPGRADE.x[1] + 7, 9.2, 40], fade: 160, lines: [{ text: 'UPGRADES', size: 3.2, fill: '#ff5f5f' }] })
+  text.billboard({ at: [CHEST.x, 5.4, CHEST.z], fade: 60, lines: [{ text: 'FREE CHEST', size: 1.1, fill: '#ffb02e' }] })
+  text.billboard({ at: [STALL.x, 6.6, STALL.z], fade: 60, lines: [{ text: 'ITEMS', size: 1.4, fill: '#7dff5a' }] })
+  text.billboard({ at: [PORTAL.x, 9.9, PORTAL.z], fade: 90, lines: [{ text: 'World 2', size: 1.4, fill: '#b85cff' }, { text: 'REACH STAGE 25', size: 0.8 }] })
+  EGG_SPOTS.forEach(({ x, y, z }, i) => text.billboard({ at: [x, y + 4.7, z], fade: 60, lines: [{ text: ICONS.trophy, size: 1 }, { text: `${formatNumber(EGGS[i].wins)} Wins`, size: 0.85, fill: '#ffe53b' }] }))
+  ground(pen)
 }
 
-/** The words on the body signs: names, and a price or OWNED. Redrawn as you unlock. */
-export function buildBodySigns(text, owned) {
-  const up = [0, Math.cos(SIGN_TILT), -Math.sin(SIGN_TILT)]
-  const out = [0, Math.sin(SIGN_TILT), Math.cos(SIGN_TILT)]
-  BODY_STANDS.forEach((s, i) => {
-    if (s.premium) return
-    const body = BODIES[i]
-    const sign = signAt(s)
-    const at = (dx) => [sign.x + dx, sign.y + 0.02 + out[1] * 0.12, sign.z + 0.04 + out[2] * 0.12]
-    text.flat({ lines: [{ text: body.name.toUpperCase(), size: 0.62 }], at: at(-0.95), up, maxWidth: 2.7 })
-    const have = owned.includes(body.id)
-    text.flat({
-      lines: [have ? { text: `${ICONS.check}OWNED`, size: 0.5, fill: '#a8ff5c' } : { text: `${ICONS.trophy}${formatNumber(body.price)}`, size: 0.58, fill: '#ffe53b' }],
-      at: at(1.45),
-      up,
-      maxWidth: 1.7,
+/** The upgrade pads in the colour of what you have, and what's over them and the treadmills. */
+export function buildSigns(set, text, { pad, padBest, rebirths, vortex }) {
+  UPGRADES.forEach(({ mult, wins }, i) => {
+    const { x, z } = upgradeSpot(i)
+    const worn = i === pad
+    const open = i <= padBest
+    set.addOn(x, 0.2, z, UPGRADE.size, 0.11, UPGRADE.size, RIM)
+    set.addOn(x, 0.2, z, UPGRADE.size - 0.7, 0.17, UPGRADE.size - 0.7, worn ? '#ffe11f' : open ? '#5ae04a' : '#ee2f38')
+    text.billboard({
+      at: [x, 2.1, z],
+      fade: 27,
+      lines: [
+        { text: ICONS.arm, size: 0.8 },
+        { text: `${formatNumber(mult)}x Strength`, size: 0.5 },
+        { text: worn ? 'Equipped' : open ? 'Unlocked' : `${formatNumber(wins)} Wins Required`, size: 0.42, fill: worn ? '#ffe11f' : open ? '#5dff4a' : '#ffb84a' },
+      ],
     })
   })
+  TREADMILLS.forEach((mill, i) => {
+    const open = mill.pass ? vortex : rebirths >= mill.rebirths
+    const lines = [{ text: i ? ICONS.rebirth : ICONS.arm, size: 1.15 }, { text: `${mill.mult}x Strength`, size: 0.72 }]
+    if (open) {
+      if (i) lines.push({ text: 'Unlocked', size: 0.72, fill: '#5dff4a' })
+    } else lines.push({ text: mill.pass ? 'Vortex Pass' : `${formatNumber(mill.rebirths)} Rebirth${mill.rebirths > 1 ? 's' : ''} Required`, size: 0.58, fill: '#ffe53b' })
+    text.billboard({ at: [TREADMILL.x - 2.6, i > 6 ? 8.2 : 6.1, treadmillZ(i)], fade: 34, lines })
+  })
 }
+

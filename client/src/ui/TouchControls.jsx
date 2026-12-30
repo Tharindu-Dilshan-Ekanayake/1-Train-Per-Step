@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { runtime } from '../game/runtime'
 import { useGame } from '../store/game'
 import { COLORS } from './hud/style'
+import Icon from './Icon'
 import { useTouch } from './useTouch'
 
 /** Joystick travel radius, in CSS pixels. */
@@ -32,7 +33,7 @@ function release(stick, base, knob) {
 /**
  * On-screen controls for touch: a floating joystick that appears wherever the left side of
  * the screen is touched, and a jump button. Everything else is walking onto things: a
- * treadmill, a wall to climb, a body stand.
+ * treadmill, an upgrade pad, the road. On a run there's the boost to hold, over the jump.
  *
  * The stick takes fingers only, from the window: on a touchscreen laptop the very first touch
  * steers already, and the mouse still turns the camera anywhere on the screen.
@@ -42,8 +43,9 @@ function release(stick, base, knob) {
  */
 export function TouchControls() {
   const isTouch = useTouch()
-  // Out of the way of a win, an unlock or a rebirth.
-  const hidden = useGame((s) => s.unlocked !== null || s.reborn !== null)
+  // Out of the way of an egg, a rebirth, a mini game or being caught.
+  const hidden = useGame((s) => s.hatch !== null || s.reborn !== null || s.miniGame !== null || s.caught !== null)
+  const running = useGame((s) => s.zone.stage >= 0)
   const zoneRef = useRef(null)
   const baseRef = useRef(null)
   const knobRef = useRef(null)
@@ -104,9 +106,13 @@ export function TouchControls() {
       window.removeEventListener('pointercancel', onUp)
       window.removeEventListener('blur', onBlur)
       release(s, base, knob)
-      runtime.input.jump = false
+      runtime.input.jump = runtime.input.boost = false
     }
   }, [hidden])
+  // The button goes away with the run, a finger on it or not.
+  useEffect(() => {
+    if (!running) runtime.input.boost = false
+  }, [running])
 
   const visibility = hidden || !isTouch ? 'hidden' : 'visible'
 
@@ -154,6 +160,26 @@ export function TouchControls() {
         <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="3.5">
           <path d="M5 15l7-7 7 7" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
+      </button>
+      <button
+        type="button"
+        aria-label="Boost"
+        className="touch-boost pp-btn pp-chunky absolute z-20 flex touch-none items-center justify-center rounded-full"
+        style={{ ...roundButton(70, COLORS.orange), visibility: running ? visibility : 'hidden' }}
+        onPointerDown={(e) => {
+          e.preventDefault()
+          // Held on to even if the thumb slides off.
+          e.currentTarget.setPointerCapture(e.pointerId)
+          runtime.input.boost = true
+        }}
+        onPointerUp={() => {
+          runtime.input.boost = false
+        }}
+        onPointerCancel={() => {
+          runtime.input.boost = false
+        }}
+      >
+        <Icon name="bolt" size="40px" />
       </button>
     </>
   )

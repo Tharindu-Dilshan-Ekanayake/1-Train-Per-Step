@@ -1,7 +1,7 @@
-import { SECTIONS, STAGES } from '@shared/world'
+import { STAGES } from '@shared/world'
 
 import { playEmote } from './game/emotes'
-import { goHome, placePlayer, runtime } from './game/runtime'
+import { goHome, goTo, placePlayer, runtime } from './game/runtime'
 import { actions, send } from './net/actions'
 import { handleServerEvent } from './net/events'
 import { remotePlayers, removeRemotePlayer, upsertRemotePlayer } from './net/remotePlayers'
@@ -18,9 +18,10 @@ export function installDebugHooks() {
   window.__pp = {
     runtime,
     goHome,
+    goTo,
     placePlayer,
     playEmote,
-    world: { SECTIONS, STAGES },
+    world: { STAGES },
     useGame,
     useQuality,
     actions,

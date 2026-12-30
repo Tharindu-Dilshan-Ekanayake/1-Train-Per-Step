@@ -18,24 +18,29 @@ export function send(type, payload) {
 
 export const actions = {
   /** Got on treadmill `index`; hopped off it. */
-  run: (index) => send('run', { index }),
+  tread: (index) => send('tread', { index }),
   hop: () => send('hop'),
-  /** Pops the treadmill bubble `id`. */
-  pop: (id) => send('pop', { id }),
-  /** Unlocks (with Wins, at its stand) or puts on body `id`. */
-  unlock: (id) => send('unlock', { id }),
-  equip: (id) => send('equip', { id }),
-  /** Puts on hat `id`; '' takes it off. */
-  wear: (id) => send('wear', { id }),
+  /** Opens egg `index`, standing by it. */
+  egg: (index) => send('egg', { index }),
+  /** Puts pet `id` at your side or sends it home; or the best three at once. */
+  pet: (id) => send('pet', { id }),
+  petsBest: () => send('petsBest'),
+  /** Buys item `id` at the stall; puts it in the slot; uses the one that's there. */
+  buyItem: (id) => send('buyItem', { id }),
+  pick: (id) => send('pick', { id }),
+  use: () => send('use'),
+  /** The chaser reached you; get up again for Wins, or don't. */
+  caught: () => send('caught'),
+  chance: () => send('chance'),
+  giveUp: () => send('giveUp'),
   /** Buys `sku` (balance.js PRODUCTS) with Wins. */
   buy: (sku) => send('buy', { sku }),
   rebirth: () => send('rebirth'),
   claimDaily: () => send('claimDaily'),
   claimPlaytime: (index) => send('claimPlaytime', { index }),
-  /** Collects today's quest `index`, or the bonus after the last. */
-  claimQuest: (index) => send('claimQuest', { index }),
-  /** Calls a race, or joins the one somebody called. */
-  race: () => send('race'),
+  spin: () => send('spin'),
+  /** Your Boxity friends' ids: those in the room boost each other. */
+  friends: (ids) => send('friends', { ids }),
   /** A rewarded ad Bloxity says was watched; the server verifies the token. */
   adReward: (placement, rewardToken) => send('adReward', { placement, rewardToken }),
 }

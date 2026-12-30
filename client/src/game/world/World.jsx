@@ -1,43 +1,42 @@
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { sectionAt } from '@shared/world'
-
 import { useGame } from '../../store/game'
-import { useQuality } from '../../store/quality'
-import { asToyInstance, BlockSet, disposeBlocks, PropBuilder } from '../blocks'
+import { getQuality, useQuality } from '../../store/quality'
+import { asToyInstance, BlockSet, disposeBlocks } from '../blocks'
 import { sharedMaterials, toyTime } from '../materials'
-import { runtime, worldTime } from '../runtime'
+import { runtime } from '../runtime'
 import { glyphsReady, textMaterial } from '../text/glyphs'
 import { TextBuilder } from '../text/TextBuilder'
-import { buildBodySigns, buildLobby } from './lobby'
-
-/** From this far up the climb the yard is below the fog: not drawn at all. */
-const LOBBY_GONE = 3
+import { buildLobby, buildSigns } from './lobby'
+import { mills } from './mills'
+import { Pen } from './pen'
 
 const disposeText = (meshes) => {
   for (const mesh of meshes) mesh.geometry.dispose()
 }
 
 /**
- * The lobby: every box in one InstancedMesh (and those whose pattern moves in another),
- * every round thing merged into one mesh, the ground, and the lettering as two on the shared
- * glyph texture. Six draw calls in all, plus one for the signs that change as you unlock
- * bodies.
+ * The lobby: every upright box in one InstancedMesh (and those whose pattern moves in
+ * another), everything round or tilted merged into one mesh with the ground, and the
+ * lettering as two on the shared glyph texture. The upgrade pads and the signs over them
+ * change as you go, so they are two of their own.
  */
 export function World() {
   const shadows = useQuality((s) => s.settings.shadows === 'realtime')
   const labelDistance = useQuality((s) => s.settings.labelDistance)
-  const bodies = useGame((s) => s.profile.bodies)
-  const owned = bodies.join()
+  const pad = useGame((s) => s.profile.pad)
+  const padBest = useGame((s) => s.profile.padBest)
+  const rebirths = useGame((s) => s.profile.rebirths)
+  const vortex = useGame((s) => Boolean(s.profile.passes.vortex))
   const groupRef = useRef(null)
   const [lettered, setLettered] = useState(false)
 
   useFrame((state) => {
     // The clock of every animated pattern in the game.
     toyTime.value = state.clock.elapsedTime
-    runtime.time = worldTime()
-    if (groupRef.current) groupRef.current.visible = sectionAt(runtime.player.position.z) < LOBBY_GONE
+    // Far enough up the road the lobby is lost in the haze: not drawn at all.
+    if (groupRef.current) groupRef.current.visible = runtime.player.position.z > 20 - getQuality().viewDistance
   })
 
   useEffect(() => {
@@ -51,47 +50,52 @@ export function World() {
     textMaterial('billboard').uniforms.uMaxDistance.value = labelDistance
   }, [labelDistance])
 
-  const { blocks, props, floor, words } = useMemo(() => {
+  const { blocks, props, words, axles } = useMemo(() => {
     performance.mark('pp:world-start')
-    const set = new BlockSet()
-    const round = new PropBuilder()
+    const pen = new Pen()
     const text = new TextBuilder()
-    const ground = buildLobby(set, round, text)
-    const { toy } = sharedMaterials()
-    const out = { blocks: set.buildAll(), props: asToyInstance(round.build(), toy), floor: asToyInstance(ground, toy), words: text }
+    buildLobby(pen, text)
+    const out = { blocks: pen.set.buildAll(), props: asToyInstance(pen.build(), sharedMaterials().toy), words: text, axles: pen.axles }
     performance.mark('pp:world-end')
     return out
   }, [])
   useEffect(
-    () => () => {
-      blocks.forEach(disposeBlocks)
-      for (const mesh of [props, floor]) {
-        mesh.geometry.dispose()
-        mesh.dispose()
+    () => {
+      for (const at of axles) mills.add(at)
+      return () => {
+        for (const at of axles) mills.delete(at)
+        blocks.forEach(disposeBlocks)
+        props.geometry.dispose()
+        props.dispose()
       }
     },
-    [blocks, props, floor],
+    [blocks, props, axles],
   )
 
   const lettering = useMemo(() => (lettered ? words.build() : []), [lettered, words])
   useEffect(() => () => disposeText(lettering), [lettering])
 
-  const signs = useMemo(() => {
-    if (!lettered) return []
+  const { pads, signs } = useMemo(() => {
+    const set = new BlockSet()
     const text = new TextBuilder()
-    buildBodySigns(text, owned.split(','))
-    return text.build()
-  }, [lettered, owned])
-  useEffect(() => () => disposeText(signs), [signs])
+    buildSigns(set, text, { pad, padBest, rebirths, vortex })
+    return { pads: set.build(sharedMaterials().toy), signs: lettered ? text.build() : [] }
+  }, [lettered, pad, padBest, rebirths, vortex])
+  useEffect(
+    () => () => {
+      disposeBlocks(pads)
+      disposeText(signs)
+    },
+    [pads, signs],
+  )
 
   return (
     <group ref={groupRef}>
-      {blocks.map((mesh) => (
+      {[...blocks, pads].map((mesh) => (
         <primitive key={mesh.uuid} object={mesh} castShadow={shadows} receiveShadow={shadows} />
       ))}
-      <primitive object={props} castShadow={shadows} />
-      {/* After all that stands on it: what is hidden is never painted. */}
-      <primitive object={floor} receiveShadow={shadows} renderOrder={0.5} />
+      {/* The ground is in this one, last: after all that stands on it, so what is hidden is never painted. */}
+      <primitive object={props} castShadow={shadows} receiveShadow={shadows} renderOrder={0.5} />
       {[...lettering, ...signs].map((mesh) => (
         <primitive key={mesh.uuid} object={mesh} />
       ))}

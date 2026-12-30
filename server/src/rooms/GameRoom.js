@@ -1,12 +1,10 @@
 import { Room } from '@colyseus/core'
 
-import { AD_REWARDS, MAX_WALK_SPEED } from '../../../shared/balance.js'
+import { AD_REWARDS, auraOf } from '../../../shared/balance.js'
 import { emoteId } from '../../../shared/emotes.js'
-import { legsOf } from '../../../shared/logic.js'
-import { createClimbGuard, guardClimb } from '../../../shared/mover.js'
-import { Race } from '../../../shared/race.js'
+import { levelNow } from '../../../shared/logic.js'
 import { PlayerSession } from '../../../shared/session.js'
-import { clampToWorld, inLobby, sectionAt, SPAWN, stageStart } from '../../../shared/world.js'
+import { clampToWorld, inLobby, SPAWN } from '../../../shared/world.js'
 import { resolveIdentity, verifyAdReward } from '../bloxityApi.js'
 import { reportLeaver } from '../bloxityLeaderboards.js'
 import { carryOverGuest, loadProfile, saveProfile } from '../db.js'
@@ -16,23 +14,23 @@ import { activePlayers, liveRooms } from '../registry.js'
 import { GameState, PlayerState } from './schema.js'
 
 /** Players per room. ROOM_SIZE in .github/workflows/deploy.yml must say the same. */
-export const MAX_CLIENTS = 10
+export const MAX_CLIENTS = 16
 const RECONNECT_SECONDS = 20
 const AUTOSAVE_MS = 30_000
 /** State patches to clients, and the rules' simulation, per second. */
 const PATCH_HZ = 15
 const SIM_HZ = 10
-/** Allowance on top of max speed for a position update to be accepted. */
-const MOVE_SLACK = 2.5
-/** After sending someone to the start of a race, how long to wait for them to be there (ms). */
-const MOVED_GRACE_MS = 4000
+/** How far ahead of top speed a player may get for a moment (m): positions come in bunches. */
+const MOVE_SLACK = 9
+/** The most Boxity friends a client can name. */
+const MAX_FRIENDS = 500
 /** Close code used when the same player joins somewhere else (4000-4010 are Colyseus's own). */
 const DUPLICATE_LOGIN = 4100
 /** Names this server process in save ownership; Legion sets POD_NAME per pod. */
 const POD = process.env.POD_NAME || `local-${process.pid}`
 
 /** What other players may be told someone is doing. */
-const ANIMS = ['idle', 'walk', 'run', 'jump', 'climb']
+const ANIMS = ['idle', 'walk', 'run', 'jump', 'fall']
 
 /** Unambiguous characters for lobby codes people read out to each other. */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -46,7 +44,7 @@ const cleanName = (name) =>
     .slice(0, 20) || 'Player'
 
 /**
- * One lobby: up to 10 players sharing a world. All game rules run in each player's
+ * One lobby: up to 16 players sharing a world. All game rules run in each player's
  * PlayerSession; the room handles networking, position validation, persistence and
  * the small shared state other players render from.
  */
@@ -55,13 +53,12 @@ export class GameRoom extends Room {
   autoDispose = true
 
   /**
-   * sessionId -> { session, name, playerId, verified, owner, lastPos, lastPosAt, guard,
-   *                sent?, kicked?, reconnection?, adPending? }
+   * sessionId -> { session, name, playerId, verified, owner, lastPos, lastPosAt, room,
+   *                friends, kicked?, reconnection?, adPending? }
    * `owner` claims the player's save for this session (see db.js); `verified` says
    * Boxity vouched for the id (see bloxityApi.js).
    */
   members = new Map()
-  race = new Race(this.members)
 
   onCreate(options = {}) {
     this.setState(new GameState())
@@ -85,7 +82,7 @@ export class GameRoom extends Room {
       if (type === 'adReward') return this.handleAdReward(client, payload)
       const member = this.members.get(client.sessionId)
       if (!member) return
-      if (type === 'race') return this.race.ask(client.sessionId, Date.now())
+      if (type === 'friends') return this.handleFriends(member, payload)
       member.session.handle(String(type), payload || {}, Date.now())
       this.syncPlayer(client.sessionId)
     })
@@ -129,7 +126,7 @@ export class GameRoom extends Room {
     const spawnX = SPAWN.x + (Math.random() - 0.5) * 6
     const spawnZ = SPAWN.z + (Math.random() - 0.5) * 2
     // `uid` lets clients match Boxity chat to players; only a verified id is shown.
-    Object.assign(player, { name, uid: verified ? playerId : '', x: spawnX, y: 0, z: spawnZ, rotY: Math.PI, surf: 0, anim: 'idle', emote: '', hat: '' })
+    Object.assign(player, { name, uid: verified ? playerId : '', x: spawnX, y: 0, z: spawnZ, rotY: Math.PI, anim: 'idle', emote: '', pet: '', load: 0, aura: 0 })
     this.state.players.set(client.sessionId, player)
 
     const member = {
@@ -139,13 +136,14 @@ export class GameRoom extends Room {
       owner,
       lastPos: { x: spawnX, y: 0, z: spawnZ },
       lastPosAt: now,
-      guard: createClimbGuard(),
+      // How far they may still go before they're too fast (m).
+      room: MOVE_SLACK,
+      friends: new Set(),
     }
     const session = new PlayerSession(profile, {
       now,
       emit: (type, payload) => client.send(type, payload),
       getPosition: () => player,
-      place: (at) => this.sendTo(member, player, at),
     })
 
     member.session = session
@@ -154,12 +152,10 @@ export class GameRoom extends Room {
 
     client.send('knobs', knobNews())
     session.sendProfile()
-    // `now` sets everyone's clock alike: moving walls stand where they do for the others.
-    client.send('spawn', { x: spawnX, z: spawnZ, now })
+    client.send('spawn', { x: spawnX, z: spawnZ })
     client.send('leaderboards', getLeaderboards())
-    session.welcome(now)
-    this.race.tell(now, client.sessionId)
     this.syncPlayer(client.sessionId)
+    this.countFriends()
     this.updateListing()
   }
 
@@ -168,7 +164,7 @@ export class GameRoom extends Room {
     const member = this.members.get(client.sessionId)
     if (!member || member.kicked) return
     // Stop training while away; the seat stays warm for the reconnect.
-    member.session.leavePad()
+    member.session.pad = -1
     member.reconnection = this.allowReconnection(client, RECONNECT_SECONDS)
     try {
       await member.reconnection
@@ -187,7 +183,6 @@ export class GameRoom extends Room {
     member.session.emit = (type, payload) => client.send(type, payload)
     client.send('knobs', knobNews())
     member.session.sendProfile()
-    this.race.tell(Date.now(), client.sessionId)
   }
 
   async onLeave(client) {
@@ -196,11 +191,11 @@ export class GameRoom extends Room {
     if (member) {
       if (activePlayers.get(member.playerId)?.client === client) activePlayers.delete(member.playerId)
       this.members.delete(client.sessionId)
-      this.race.leave(client.sessionId, Date.now())
       if (!member.kicked) {
         if (member.verified) reportLeaver(member.playerId, member.session.profile)
         await saveProfile(member.session.profile, member.owner)
       }
+      this.countFriends()
     }
     this.updateListing()
   }
@@ -262,21 +257,22 @@ export class GameRoom extends Room {
     const member = this.members.get(sessionId)
     const player = this.state.players.get(sessionId)
     if (!member || !player) return
-    const p = member.session.profile
-    const legs = legsOf(p)
+    const { profile: p, run } = member.session
+    const level = levelNow(p)
+    const aura = Math.min(255, auraOf(p.strength))
+    const load = run ? run.stage + 1 : 0
+    const pet = p.team[0] ?? ''
     if (player.wins !== p.wins) player.wins = p.wins
     if (player.rebirths !== p.rebirths) player.rebirths = p.rebirths
-    if (player.level !== p.level) player.level = p.level
-    if (player.legs !== legs) player.legs = legs
-    if (player.body !== p.body) player.body = p.body
-    if (player.hat !== p.hat) player.hat = p.hat
+    if (player.level !== level) player.level = level
+    if (player.aura !== aura) player.aura = aura
+    if (player.load !== load) player.load = load
+    if (player.pet !== pet) player.pet = pet
   }
 
   /**
-   * Position reports, ~10 Hz from each client: `{ x, y, z, n: surface (mover NORMALS),
-   * r: heading, a: anim, e: emote }`. Accepted if you could have walked or climbed there since the
-   * last one, on the Grip you have (falling is as fast as it likes); otherwise the
-   * client is put back.
+   * Position reports, ~10 Hz from each client: `{ x, y, z, r: heading, a: anim, e: emote }`.
+   * Accepted if you could have got there since the last one; otherwise the client is put back.
    */
   handlePosition(client, msg) {
     const member = this.members.get(client.sessionId)
@@ -286,53 +282,42 @@ export class GameRoom extends Room {
     const { x, y, z } = clampToWorld(msg.x, msg.y, msg.z)
 
     const now = Date.now()
-    const { lastPos: last, guard, sent } = member
-    // Sent to the start of a race: what they said before they knew of it doesn't count.
-    if (sent) {
-      if (now < sent.until && Math.hypot(x - sent.x, y - sent.y, z - sent.z) > 6) return
-      member.sent = null
-    }
-    // On the line of a race: nobody sets off before the others.
-    if (this.race.held(client.sessionId) && Math.hypot(x - last.x, z - last.z) > 0.5) {
-      member.lastPosAt = now
-      return
-    }
-    // Going home is always allowed: a WIN or a respawn puts you there. So is starting the
-    // stage you're on again, which is what a deadly floor does.
-    const home = inLobby(z) && (!inLobby(last.z) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 6)
-    const foot = !home && !inLobby(z) && sectionAt(z) === sectionAt(last.z) ? stageStart(sectionAt(z)) : null
-    const again = foot && Math.hypot(x - foot.x, y - foot.y, z - foot.z) < 1.5
-    if (again || (home && !inLobby(last.z))) member.guard = createClimbGuard({ x, y, z })
-    if (!home && !again) {
-      const reach = MAX_WALK_SPEED * Math.max(0.05, (now - member.lastPosAt) / 1000) + MOVE_SLACK
-      if (Math.hypot(x - last.x, Math.max(0, y - last.y), z - last.z) > reach) {
+    const { lastPos: last } = member
+    const speed = member.session.topSpeed * 1.1
+    member.room = Math.min(MOVE_SLACK, member.room + (speed * Math.min(2000, now - member.lastPosAt)) / 1000)
+    member.lastPosAt = now
+    // Anywhere in the lobby is always allowed: a win, being caught and the Teleport menu take you there.
+    if (!inLobby(z)) {
+      const gone = Math.hypot(x - last.x, z - last.z)
+      if (gone > member.room) {
         this.correct(client, player, last)
         return
       }
-      if (!guardClimb(guard, x, y, z, member.session.grip)) {
-        const safe = { x: guard.safeX, y: guard.safeY, z: guard.safeZ }
-        member.guard = createClimbGuard(safe)
-        this.correct(client, player, Object.assign(last, safe))
-        return
-      }
+      member.room -= gone
     }
     last.x = player.x = x
     last.y = player.y = y
     last.z = player.z = z
-    member.lastPosAt = now
     player.rotY = Number(msg.r) || 0
-    player.surf = Number.isInteger(msg.n) && msg.n >= 0 && msg.n <= 5 ? msg.n : 0
     player.anim = ANIMS.includes(msg.a) ? msg.a : 'idle'
     player.emote = emoteId(msg.e)
+    member.session.setSprint(msg.s === 1)
   }
 
-  /** Puts a player somewhere else, by the rules (a race). */
-  sendTo(member, player, { x, y, z }) {
-    Object.assign(member.lastPos, { x, y, z })
-    Object.assign(player, { x, y, z, surf: 0, anim: 'idle', emote: '' })
-    member.lastPosAt = Date.now()
-    member.guard = createClimbGuard({ x, y, z })
-    member.sent = { x, y, z, until: Date.now() + MOVED_GRACE_MS }
+  /** 'friends' `{ ids }`: the player's Boxity friends. Only believed if the friend says so too. */
+  handleFriends(member, msg) {
+    if (!Array.isArray(msg?.ids)) return
+    member.friends = new Set(msg.ids.slice(0, MAX_FRIENDS).filter((id) => typeof id === 'string' && id.length <= 64))
+    this.countFriends()
+  }
+
+  /** Tells everyone's game how many of their friends are here. */
+  countFriends() {
+    const all = [...this.members.values()].filter((m) => !m.kicked)
+    for (const m of all) {
+      const here = m.verified ? all.filter((o) => o !== m && o.verified && m.friends.has(o.playerId) && o.friends.has(m.playerId)) : []
+      m.session.setFriends(here.length)
+    }
   }
 
   correct(client, player, to) {
@@ -396,6 +381,5 @@ export class GameRoom extends Room {
       member.session.tick(dt, now)
       this.syncPlayer(sessionId)
     }
-    this.race.tick(now)
   }
 }

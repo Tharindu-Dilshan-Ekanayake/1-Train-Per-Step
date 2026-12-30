@@ -28,9 +28,9 @@ export const LEADERBOARDS = [
 
 /** Once per page, right after `Legion.SDK.init()`. */
 export function setupOnce(sdk) {
-  // Every screen there is, first of all. No banners on any of them: `show` has to say so, or
-  // Boxity puts them around the panels.
-  safeCall(sdk.ads?.declareScreens?.bind(sdk.ads), { gameplay: { show: false }, panel: { show: false } })
+  // Every screen there is, first of all. Banners only around the popups in AD_PANELS, where
+  // those leave room for them (.pp-panel-room in index.css).
+  safeCall(sdk.ads?.declareScreens?.bind(sdk.ads), { gameplay: { show: false }, panel: { show: true } })
   // Boxity draws the emote picker once a game says it can play emotes.
   safeCall(sdk.game?.registerFeature?.bind(sdk.game), 'emotes')
   safeCall(sdk.leaderboard?.define?.bind(sdk.leaderboard), LEADERBOARDS)
@@ -139,7 +139,7 @@ function onPlayerEvent(event, data) {
   switch (event) {
     case 'respawn_request':
       // Not while a win plays: it takes you home by itself.
-      if (!runtime.player.frozen) goHome()
+      if (!runtime.player.frozen && !runtime.run) goHome()
       return
     case 'play_emote':
       playBoxityEmote(data)
@@ -171,6 +171,10 @@ function installPlayerEvents(sdk) {
 
 // --- Gameplay lifecycle + screen ads ---------------------------------------------------
 
+/** The popups with Boxity's banners around them. No others, and none while a mini game is open. */
+const AD_PANELS = new Set(['store', 'rebirth', 'teleport', 'pets'])
+const screenOf = (state) => (AD_PANELS.has(state.panel) && !state.miniGame ? 'panel' : 'gameplay')
+
 /** gameplayStart is reported once per page (and again after a bfcache restore). */
 let gameplayStarted = false
 
@@ -184,15 +188,15 @@ function installLifecycle(sdk) {
     if ('requestIdleCallback' in window) requestIdleCallback(loadEmotes, { timeout: 5000 })
     else setTimeout(loadEmotes, 2000)
   }
-  /** Screen ads: 'panel' while a modal panel is open, 'gameplay' otherwise. */
+  /** Screen ads: 'panel' while a popup that has them is open, 'gameplay' otherwise. */
   const sync = (state) => {
     if (!state.playable) return
     start()
-    setScreen(state.panel ? 'panel' : 'gameplay')
+    setScreen(screenOf(state))
   }
   sync(getGame())
   const unsubscribe = useGame.subscribe((state, prev) => {
-    if (state.playable !== prev.playable || state.panel !== prev.panel) sync(state)
+    if (state.playable !== prev.playable || screenOf(state) !== screenOf(prev)) sync(state)
   })
 
   const onPageHide = () => {

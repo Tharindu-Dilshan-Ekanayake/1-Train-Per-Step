@@ -1,65 +1,52 @@
 import { useFrame } from '@react-three/fiber'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 
-import { segmentsOf } from '@shared/logic'
-import { stepMover } from '@shared/mover'
-import { TREADMILL, treadmillAt, treadmillZ } from '@shared/world'
+import { headingAngle, stepMover } from '@shared/mover'
+import { createRun, pullOf, ram, stepRun, WALK_SPEED } from '@shared/run'
+import { inLobby, TREADMILL, treadmillAt, treadmillZ } from '@shared/world'
 
 import { sfx } from '../audio/sfx'
 import { useBloxity } from '../bloxity/BloxityContext'
 import { actions } from '../net/actions'
 import { shareLook } from '../net/connection'
-import { getGame, useGame } from '../store/game'
-import { PADDLE, RUN_SPEED, STRIDE } from './critter/bodies'
-import { creatures, setBody, squash } from './critter/creatures'
-import { useHat } from './critter/useHat'
-import { useHead } from './critter/useHead'
-import { keepEmote, playEmote } from './emotes'
+import { getGame } from '../store/game'
+import Body from './body/Body'
+import { STRIDE, TREAD_PHASE } from './body/poses'
+import { clearScrapes } from './body/scrapes'
+import { keepEmote } from './emotes'
 import { footsteps } from './footsteps'
-import { burned, dropped, landed, slipped, zapped } from './moments'
-import { TREADMILL_LAY, placePlayer, runtime } from './runtime'
+import { caught, rammed, runStarted } from './moments'
+import { placePlayer, runtime } from './runtime'
 import useKeyboard from './useKeyboard'
 
-/** Hopping off a treadmill: this fast back and up. */
-const HOP_BACK = 9
-const HOP_UP = 9
-/** Falling off a wall, the legs run on nothing: this much faster and wider than in a jump. */
-const FLAIL = 26
-const FLAIL_SWING = 1.7
-/** Left alone this long (ms), a centipede starts dancing by itself, for DANCE_MS. */
-const BORED_MS = 12000
-const DANCE_MS = 3200
+/** How hard the chaser throws you (m/s), along and up. */
+const KNOCK = 17
+const KNOCK_UP = 8.5
 
-/** Feet on treadmill `index`, facing its screen: it's locked in place until a jump. */
+/** Feet on treadmill `index`, facing its screen. */
 function getOn(index) {
   const { player } = runtime
-  placePlayer(TREADMILL.x, TREADMILL.height, treadmillZ(index), { hx: 1, hz: 0, soft: true, ...TREADMILL_LAY })
+  placePlayer(TREADMILL.x + 0.2, TREADMILL.h, treadmillZ(index), { hx: -1, hz: 0, soft: true })
   player.pad = index
-  actions.run(index)
+  actions.tread(index)
   sfx.treadmillEnter()
 }
 
 function getOff() {
   const { player } = runtime
-  const m = player.mover
   player.left = player.pad
   player.pad = -1
-  m.mode = 'air'
-  m.vx = -HOP_BACK
-  m.vy = HOP_UP
-  runtime.creature.chain.backing = true
   actions.hop()
   sfx.treadmillStop()
-  sfx.jump()
 }
 
 /**
- * You: a centipede moved by your keys or the joystick, relative to the camera.
+ * You, moved by your keys or the joystick, relative to the camera.
  *
- * No physics engine: everything solid is an axis-aligned box and shared/mover.js walks,
- * climbs and hangs on them exactly, the same code the server checks you with. That keeps
- * the active rigid body count at zero. Pushing into a wall climbs it; a jump lets go.
- * Walking onto an open treadmill sets you running on it until you jump off.
+ * No physics engine: the ground is flat and everything solid in the lobby is a box, which
+ * shared/mover.js keeps you out of. Walking onto an open treadmill sets you running on it
+ * until you walk or jump off; crossing the start line starts a run, stepped here with the same
+ * rules the server decides by (shared/run.js).
  *
  * Reads and writes `runtime`; never touches React state per frame.
  *
@@ -68,83 +55,27 @@ function getOff() {
 export function Player({ onAvatarReady }) {
   const keys = useKeyboard()
   const held = useRef(false)
-  /** Holding forward as you go from a wall to the roof over it keeps you going outwards. */
-  const outward = useRef(false)
-  /** When you last did anything. */
-  const busyAt = useRef(0)
+  /** On a treadmill: the stick has been let go since you walked on. */
+  const rested = useRef(false)
 
   const { avatar, proportions } = useBloxity()
-  const { creature } = runtime
-  useHead(creature, { equipped: avatar, proportions, local: true, onReady: onAvatarReady })
-  const hat = useGame((s) => s.profile.hat)
-  useHat(creature, hat)
+  const { person } = runtime.player
   useEffect(() => shareLook(avatar, proportions), [avatar, proportions])
 
-  const profile = useGame((s) => s.profile)
-  useEffect(() => {
-    creature.segments = segmentsOf(profile)
-    if (creature.body !== profile.body) setBody(creature, profile.body)
-  }, [creature, profile])
-
-  useEffect(() => {
-    creatures.add(creature)
-    if (creature.chain.count === 0) placePlayer(runtime.player.position.x, runtime.player.position.y, runtime.player.position.z)
-    return () => creatures.delete(creature)
-  }, [creature])
-
-  const handleEvent = useCallback((event) => {
-    switch (event) {
-      case 'jump':
-        sfx.jump()
-        break
-      case 'slip':
-      case 'glass':
-        slipped(event === 'glass')
-        break
-      case 'zap':
-        zapped()
-        break
-      case 'fade':
-        dropped()
-        break
-      case 'edge':
-        // At the glass, held back for a moment: felt more than heard.
-        navigator.vibrate?.(18)
-        sfx.click()
-        break
-      case 'kill':
-        burned()
-        break
-      default:
-    }
-  }, [])
-
-  useFrame((state, rawDelta) => {
+  useFrame((_state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05)
-    const { player, input, camera, creature } = runtime
+    const { player, input, camera } = runtime
+    // The same one for good; taken from here since React minds what's drawn being written to.
+    const { person: me } = player
     const m = player.mover
     const k = keys.current
     const now = performance.now()
 
+    const still = player.frozen || Boolean(runtime.run?.caught)
     const pressed = k.jump || input.jump
-    const still = player.frozen || now < player.holdUntil
     const jump = pressed && !held.current && !still
     held.current = pressed
-
-    if (player.pad >= 0) {
-      // Running on the spot.
-      if (jump) getOff()
-      else {
-        creature.phase += RUN_SPEED * STRIDE * dt
-        creature.stride += (1 - creature.stride) * Math.min(1, 10 * dt)
-        keepEmote(now, false, false, false)
-        creature.chain.advance(m.x, m.y, m.z, 0, 1, 0, 0, 0, dt, 0)
-        player.speed = 0
-        player.grounded = true
-        player.anim = 'run'
-        return
-      }
-    }
+    input.sprint = k.sprint || input.boost
 
     let side = 0
     let ahead = 0
@@ -157,61 +88,88 @@ export function Player({ onAvatarReady }) {
         ahead /= l
       }
     }
-    if (ahead < 0.2) outward.current = false
-    const away = outward.current ? -ahead : ahead
-    const sin = Math.sin(camera.yaw)
-    const cos = Math.cos(camera.yaw)
-    const ix = -sin * away + cos * side
-    const iz = -cos * away - sin * side
+    const pushing = Math.hypot(side, ahead) > 0.3
 
-    const wasOn = m.n
-    stepMover(m, ix, iz, jump, dt, player.can, runtime.time)
-    // Up a wall and under the roof over it, still holding forward: carry on outwards.
-    if (m.n === 5 && wasOn !== 5 && wasOn !== 0) outward.current = ahead >= 0.2 && ix * m.hx + iz * m.hz < 0
-    else if (m.n !== 5) outward.current = false
-    if (m.event) {
-      const { event } = m
-      handleEvent(event)
-    }
-
-    const air = m.mode === 'air' ? 1 : 0
-    const reach = m.mode === 'climb' ? player.can.climb : Math.max(player.can.walk, Math.abs(m.vy))
-    const moved = creature.chain.advance(m.x, m.y, m.z, m.n, m.hx, m.hy, m.hz, air, dt, reach)
-    footsteps(m, moved, dt, player.can.grip)
-    const falling = air && m.slipped
-    creature.phase += moved * STRIDE + air * (falling ? FLAIL : PADDLE) * dt
-    if (air) player.top = Math.max(player.top, m.y)
-    else {
-      const drop = m.mode === 'ground' ? player.top - m.y : 0
-      player.top = -Infinity
-      if (drop > 0.6) {
-        squash(creature, drop)
-        landed(drop)
+    if (player.pad >= 0) {
+      if (!pushing) rested.current = true
+      if (jump || (pushing && rested.current)) getOff()
+      else {
+        // Running on the spot.
+        me.phase += TREAD_PHASE * dt
+        me.stride += (1 - me.stride) * Math.min(1, 10 * dt)
+        me.speed = 0
+        me.air += (0 - me.air) * Math.min(1, 12 * dt)
+        me.at.set(m.x, m.y, m.z)
+        me.yaw = headingAngle(m.hx, m.hz)
+        me.anim = player.anim = 'run'
+        keepEmote(now, false)
+        return
       }
     }
-    // In a jump too: most of the body is still running along behind.
-    const going = falling ? FLAIL_SWING : m.speed > 0.5 ? Math.min(1, 0.4 + m.speed / 9) : 0
-    creature.stride += (going - creature.stride) * Math.min(1, 10 * dt)
 
+    const sin = Math.sin(camera.yaw)
+    const cos = Math.cos(camera.yaw)
+    const { run } = runtime
+    stepMover(m, -sin * ahead + cos * side, -cos * ahead - sin * side, jump, dt, run ? run.speed : WALK_SPEED)
+    if (m.event === 'jump') sfx.jump()
+    else if (m.event === 'land') sfx.jumpLand()
     player.position.set(m.x, m.y, m.z)
-    player.speed = m.speed
-    player.grounded = !air
-    if (m.speed > 0.5 || air || m.mode === 'climb' || player.frozen || !busyAt.current) busyAt.current = now
-    else if (now - busyAt.current > BORED_MS) {
-      busyAt.current = now
-      if (!creature.emote) playEmote('dance', { ms: DANCE_MS, still: true, quiet: true })
-    }
-    keepEmote(now, m.speed > 0.5 || air === 1, m.mode === 'climb', falling)
-    player.anim = air ? 'jump' : m.mode === 'climb' ? 'climb' : m.speed > 0.5 ? 'walk' : 'idle'
 
-    // Walked onto a treadmill: off you go. (One you just hopped off has to be left first.)
-    if (m.mode !== 'ground' || player.frozen) return
-    const pad = m.y > TREADMILL.height - 0.1 && m.y < TREADMILL.height + 0.1 && m.x > TREADMILL.minX + 1 ? treadmillAt(m.x, m.z) : -1
+    // Over the line, a run begins; back over it, it's off.
+    if (inLobby(m.z)) {
+      if (run && !run.caught) runtime.run = null
+    } else if (!run && !player.frozen) {
+      runtime.run = createRun()
+      clearScrapes()
+      runStarted()
+    } else if (run && !run.caught) {
+      const { strength } = getGame().profile
+      const before = run.boost
+      stepRun(run, m, strength, m.speed > 1.5, dt, input.sprint)
+      if (run.boost && !before) sfx.boost()
+      if (run.caught) {
+        actions.caught()
+        caught()
+      }
+      me.strain = Math.max(0, 1 - Math.min(1, pullOf(run, strength)))
+    } else if (run?.caught && ram(run, m, dt)) {
+      // Thrown the way it was going, face first.
+      const { hx, hz } = run.chaser
+      m.hx = hx
+      m.hz = hz
+      m.vx = hx * KNOCK
+      m.vz = hz * KNOCK
+      m.vy = KNOCK_UP
+      m.ground = false
+      rammed()
+    }
+    const going = runtime.run
+    me.load = going ? going.stage + 1 : 0
+    me.boost = Boolean(going?.boost && !going.caught)
+    if (me.pose) me.pose.uHot.value += ((going?.tired ? 1 : 0) - me.pose.uHot.value) * Math.min(1, 4 * dt)
+
+    footsteps(m, dt)
+    const moving = m.speed > 0.6
+    me.phase += m.speed * STRIDE * dt * (me.load && me.strain > 0.6 ? 1.3 : 1)
+    me.stride += ((moving && m.ground ? Math.min(1, 0.35 + m.speed / 14) : 0) - me.stride) * Math.min(1, 10 * dt)
+    me.air += ((m.ground ? 0 : 1) - me.air) * Math.min(1, 12 * dt)
+    me.speed = m.speed
+    me.at.set(m.x, m.y, m.z)
+    me.yaw = headingAngle(m.hx, m.hz)
+    player.anim = me.anim = going?.hit > 0 ? 'fall' : m.ground ? (moving ? 'walk' : 'idle') : 'jump'
+    keepEmote(now, moving || !m.ground || player.anim === 'fall')
+
+    // Walked onto a treadmill: off you go. (One you just got off has to be left first.)
+    if (!m.ground || player.frozen) return
+    const pad = treadmillAt(m.x, m.z, -0.3)
     if (pad !== player.left) player.left = -1
-    if (pad >= 0 && player.left !== pad && getGame().openPads[pad]) getOn(pad)
+    if (pad >= 0 && player.left !== pad && getGame().openPads[pad]) {
+      rested.current = false
+      getOn(pad)
+    }
   })
 
-  return <primitive object={creature.head} />
+  return <Body person={person} equipped={avatar} local onReady={onAvatarReady} />
 }
 
 export default Player

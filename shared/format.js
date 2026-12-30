@@ -1,40 +1,25 @@
-/**
- * Number and time formatting, matching the game's HUD: 950, 1.2K, 7.3K, 14K, 2.5M.
- * One decimal below 10 of a unit, whole numbers above, trailing ".0" dropped.
- */
+/** Number and time formatting, as in the HUD: 31.5, 950, 1.73K, 14.2K, 253K, 2.5M. */
 
 const UNITS = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc']
 
+/** Three figures, cut off rather than rounded up, so 9.999K never shows as 10K. */
 export function formatNumber(value) {
   if (!Number.isFinite(value)) return '∞'
-  const negative = value < 0
   let n = Math.abs(value)
-  if (n < 1000) {
-    const whole = Math.floor(n)
-    return `${negative ? '-' : ''}${whole}`
-  }
   let unit = 0
-  while (n >= 1000 && unit < UNITS.length - 1) {
+  // A hair under a thousand from adding tenths is a thousand.
+  while (n >= 999.9999 && unit < UNITS.length - 1) {
     n /= 1000
     unit += 1
   }
-  // Truncate rather than round so "9.99K" never displays as "10K" before it is.
-  const text = n < 10 ? (Math.floor(n * 10) / 10).toFixed(1).replace(/\.0$/, '') : String(Math.floor(n))
-  return `${negative ? '-' : ''}${text}${UNITS[unit]}`
+  const decimals = unit === 0 ? 1 : n < 10 ? 2 : n < 100 ? 1 : 0
+  const step = 10 ** decimals
+  const text = String(Math.floor(n * step + 1e-6) / step)
+  return `${value < 0 ? '-' : ''}${text}${UNITS[unit]}`
 }
 
-/** A whole number in full with thousands separators: 2,014. Short form from a million up. */
-export function formatFull(value) {
-  const n = Math.max(0, Math.floor(value))
-  if (n >= 1e6) return formatNumber(n)
-  return n >= 1000 ? `${Math.floor(n / 1000)},${String(n % 1000).padStart(3, '0')}` : String(n)
-}
-
-/** Multiplier display: x1, x1.5, x12, x1.2K. */
-export function formatMultiplier(value) {
-  if (value < 10) return `x${Math.round(value * 100) / 100}`
-  return `x${formatNumber(Math.round(value))}`
-}
+/** Multiplier display: x1.05, x12, x1.6K. */
+export const formatMultiplier = (value) => `x${value < 10 ? Math.round(value * 100) / 100 : formatNumber(value)}`
 
 /** 23:59:26 for countdowns of an hour or more, 4:05 below that. */
 export function formatClock(ms) {
@@ -45,9 +30,6 @@ export function formatClock(ms) {
   const pad = (v) => String(v).padStart(2, '0')
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
-
-/** A place in a race, up to 20TH. */
-export const nth = (n) => `${n}${['ST', 'ND', 'RD'][n - 1] ?? 'TH'}`
 
 /** Short duration: 5m, 1h 30m, 45s. */
 export function formatDuration(ms) {

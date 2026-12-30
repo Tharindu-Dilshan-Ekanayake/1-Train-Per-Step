@@ -8,8 +8,7 @@ import { useBloxity } from '../bloxity/BloxityContext'
 import { useBloxityStore } from '../bloxity/store'
 import { RENDER_SCALES, useQuality } from '../store/quality'
 import ErrorBoundary from '../ui/ErrorBoundary'
-import Critters from './critter/Critters'
-import Showcase from './critter/Showcase'
+import People from './body/People'
 import FollowCamera from './FollowCamera'
 import GainFX from './fx/GainFX'
 import Particles from './fx/Particles'
@@ -22,7 +21,9 @@ import { SKY } from './sceneStyle'
 import ShaderWarmup from './ShaderWarmup'
 import Sky from './Sky'
 import { disposeGlyphs } from './text/glyphs'
+import Blades from './world/Blades'
 import Leaderboards from './world/Leaderboards'
+import MillGlow from './world/MillGlow'
 import TutorialArrows from './world/TutorialArrows'
 import World from './world/World'
 
@@ -33,9 +34,9 @@ const DevPerf = import.meta.env.DEV
   : null
 const showDevPerf = import.meta.env.DEV && new URLSearchParams(window.location.search).has('perf')
 
-// The climb is its own chunk, fetched once the lobby is on screen so it never delays
-// time-to-playable; it builds only the few stages round you (Climb.jsx).
-const Climb = lazy(() => import('./world/Climb'))
+// The road is its own chunk, fetched once the lobby is on screen so it never delays
+// time-to-playable; it builds only the few pieces round you (Road.jsx).
+const Road = lazy(() => import('./world/Road'))
 
 /**
  * Fires `onFirstFrame` after the renderer has actually drawn once.
@@ -66,7 +67,7 @@ function ViewDistance({ far }) {
 
 /**
  * The camera's vertical field of view for a screen `aspect` wide: 60 degrees on a
- * landscape screen; wider on one held upright, so your whole body and the wall ahead still
+ * landscape screen; wider on one held upright, so your whole body and the road ahead still
  * fit across a phone in portrait instead of being cropped to a narrow slit.
  */
 const fovForAspect = (aspect) => (aspect >= 1 ? 60 : Math.min(84, 60 / Math.sqrt(Math.max(0.3, aspect))))
@@ -79,6 +80,8 @@ function AspectFov() {
   useEffect(() => {
     const { camera } = get()
     camera.fov = fovForAspect(width / Math.max(1, height))
+    // What the boost widens it from (FollowCamera).
+    camera.userData.fov = camera.fov
     camera.updateProjectionMatrix()
   }, [get, width, height])
   return null
@@ -124,8 +127,7 @@ export function GameScene({ onReady }) {
   }, [game])
 
   // Ready once every shader is compiled and the first real frame is drawn. The
-  // player's own avatar streams in afterwards (a blocky stand-in shows meanwhile), so a
-  // slow avatar CDN never holds the game up.
+  // avatars are waited for by the loading screen (App.jsx), and only for so long.
   useEffect(() => {
     if (!warmedUp || !firstFrame || readySent.current) return
     readySent.current = true
@@ -206,7 +208,7 @@ export function GameScene({ onReady }) {
         // No tone mapping. The default (ACES) desaturates the toy colours; the palette
         // and light levels in sceneStyle.js are chosen to look right without it.
         flat
-        camera={{ position: [0, 6, 26], fov: 60, near: 0.5, far: settings.viewDistance }}
+        camera={{ position: [0, 6, 44], fov: 60, near: 0.5, far: settings.viewDistance }}
         onCreated={handleCreated}
       >
         <Haze />
@@ -223,20 +225,21 @@ export function GameScene({ onReady }) {
         {warmedUp && firstFrame && (
           <ErrorBoundary fallback={null}>
             <Suspense fallback={null}>
-              <Climb />
+              <Road />
             </Suspense>
           </ErrorBoundary>
         )}
+        <Blades />
+        <MillGlow />
         <Leaderboards />
         <TutorialArrows />
         <Particles />
         {/* Frame order: everyone moves, their bodies are laid out, the camera follows. */}
         <RemotePlayers />
         <Player />
-        <Critters />
+        <People />
         <FollowCamera />
         <GainFX />
-        <Showcase />
         <ShaderWarmup onDone={handleWarmedUp} />
         {warmedUp && <FirstFrameSignal onFirstFrame={handleFirstFrame} />}
         <PerfProbe />

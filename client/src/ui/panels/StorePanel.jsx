@@ -1,73 +1,45 @@
 import { useState } from 'react'
 
-import { AD_REWARDS, HATS, PRODUCTS } from '@shared/balance'
-import { formatClock } from '@shared/format'
+import { AD_REWARDS, packStrength, PRODUCTS } from '@shared/balance'
+import { formatClock, formatNumber } from '@shared/format'
 
 import { isRewardedAvailable, watchRewardedAd } from '../../bloxity/services'
-import { actions } from '../../net/actions'
 import { useGame } from '../../store/game'
-import { BuyButton, ChunkyButton, Price, Wins } from '../hud/parts'
-import { COLORS, GRADIENTS, u } from '../hud/style'
+import { BuyButton, ChunkyButton, Label, Price, Wins } from '../hud/parts'
+import { COLORS, GRADIENTS, u, um } from '../hud/style'
 import Icon from '../Icon'
 import StrokeText from '../StrokeText'
 import useNow from '../useNow'
 import Panel from './Panel'
 
 const SECTIONS = [
-  { title: 'Boosts', skus: ['train_x2', 'wins_x2', 'auto_bubbles', 'starter_pack'] },
-  { title: 'Levels', skus: ['level_1', 'level_4', 'level_20'] },
-  { title: 'Treadmills', skus: ['pad_x10', 'pad_x25', 'pad_x50', 'pad_x100'] },
-  { title: 'Bodies', skus: ['body_hornet', 'body_leviathan', 'body_voidling'] },
+  { title: 'Forever', skus: ['strength_x2', 'wins_x2', 'vortex'] },
+  { title: 'Strength', skus: ['strength_1', 'strength_2', 'strength_3'] },
 ]
 
-function Card({ sku, owned }) {
-  const { name, blurb, icon } = PRODUCTS[sku]
+function Card({ sku }) {
+  const { name, blurb, icon, grant, pack } = PRODUCTS[sku]
+  const owned = useGame((s) => Boolean(grant && s.profile.passes[grant.pass]))
+  const amount = useGame((s) => (pack ? formatNumber(packStrength(pack, s.profile.strength)) : ''))
   return (
-    <div className="flex items-center" style={{ padding: u(14), gap: u(16), background: 'rgba(12, 16, 34, 0.55)', border: `${u(5)} solid #1b1b1f`, borderRadius: u(14) }}>
-      <Icon name={icon} size={u(104)} />
+    <div className="flex items-center" style={{ padding: u(16), gap: u(16), background: 'rgba(12, 16, 34, 0.55)', border: `${u(4)} solid #1b1b1f`, borderRadius: u(8) }}>
+      <Icon name={icon} size={um(100, 38)} />
       <div className="flex min-w-0 flex-1 flex-col" style={{ gap: u(6) }}>
-        <span style={{ fontSize: u(36), lineHeight: 1 }}>
-          <StrokeText stroke={u(7)}>{name}</StrokeText>
-        </span>
-        <span style={{ fontSize: `max(${u(23)}, 10px)`, lineHeight: 1.2, color: '#d8e6ff' }}>{blurb}</span>
+        <Label size={34} min={13}>
+          {pack ? `+${amount}` : name}
+        </Label>
+        <span style={{ fontSize: `max(${u(22)}, 10px)`, lineHeight: 1.2, color: '#d8e6ff' }}>{blurb}</span>
       </div>
       {owned ? (
-        <span className="flex items-center" style={{ gap: u(6), fontSize: u(32) }}>
-          <Icon name="check" size={u(40)} />
-          <StrokeText stroke={u(7)} fill="#a8ff5c">
+        <span className="flex items-center" style={{ gap: u(6) }}>
+          <Icon name="check" size={um(40, 16)} />
+          <Label size={30} min={12} fill="#a8ff5c">
             OWNED
-          </StrokeText>
+          </Label>
         </span>
       ) : (
-        <BuyButton sku={sku} title={`Buy ${name}`} face={COLORS.green} radius={12} style={{ minWidth: u(150), height: `max(${u(76)}, 32px)`, padding: `0 ${u(18)}` }}>
+        <BuyButton sku={sku} title={`Buy ${name}`} face={COLORS.green} style={{ minWidth: um(160, 70), height: um(76, 34), padding: `0 ${u(16)}` }}>
           <Price sku={sku} size={36} />
-        </BuyButton>
-      )}
-    </div>
-  )
-}
-
-/** One funny hat: buy it, then put it on and take it off as you like. */
-function Hat({ hat }) {
-  const owned = useGame((s) => s.profile.hats.includes(hat.id))
-  const worn = useGame((s) => s.profile.hat === hat.id)
-  const button = { className: 'w-full', radius: 12, style: { height: `max(${u(72)}, 32px)` } }
-  return (
-    <div className="flex flex-col items-center text-center" style={{ padding: u(12), gap: u(6), background: worn ? 'rgba(76, 163, 248, 0.45)' : 'rgba(12, 16, 34, 0.55)', border: `${u(5)} solid #1b1b1f`, borderRadius: u(14) }}>
-      <Icon name={`hat:${hat.id}`} size={u(116)} />
-      <span style={{ fontSize: u(33), lineHeight: 1 }}>
-        <StrokeText stroke={u(7)}>{hat.name}</StrokeText>
-      </span>
-      <span className="flex-1" style={{ fontSize: `max(${u(22)}, 10px)`, lineHeight: 1.15, color: '#d8e6ff' }}>{hat.line}</span>
-      {owned ? (
-        <ChunkyButton onClick={() => actions.wear(worn ? '' : hat.id)} title={`${worn ? 'Take off' : 'Wear'} ${hat.name}`} face={worn ? COLORS.grey : COLORS.blue} {...button}>
-          <span style={{ fontSize: u(32) }}>
-            <StrokeText stroke={u(7)}>{worn ? 'TAKE OFF' : 'WEAR'}</StrokeText>
-          </span>
-        </ChunkyButton>
-      ) : (
-        <BuyButton sku={`hat_${hat.id}`} title={`Buy ${hat.name}`} face={COLORS.green} {...button}>
-          <Price sku={`hat_${hat.id}`} size={34} />
         </BuyButton>
       )}
     </div>
@@ -108,15 +80,12 @@ function AdCard({ placement }) {
 
 /** Everything there is to buy, by kind, and the Wins you have to spend. */
 export function StorePanel() {
-  const passes = useGame((s) => s.profile.passes)
-  const bodies = useGame((s) => s.profile.bodies)
   const wins = useGame((s) => s.profile.wins)
-  const owned = ({ pass, body }) => Boolean((pass && passes[pass]) || (body && bodies.includes(body)))
   return (
     <Panel title="Shop" icon="shop" width={1100} tint="46 40 92">
       {/* Clear of the cross in the corner, which is 38 px or more on a phone. */}
       <div className="flex justify-end" style={{ marginTop: u(-20), paddingRight: `max(${u(50)}, 30px)` }}>
-        <Wins amount={wins} size={40} />
+        <Wins amount={wins} size={40} plain />
       </div>
       {isRewardedAvailable() && (
         <div className="shop-grid grid" style={{ gap: u(14), marginBottom: u(12) }}>
@@ -125,20 +94,12 @@ export function StorePanel() {
           ))}
         </div>
       )}
-      <section style={{ marginBottom: u(20) }}>
-        <Heading>Funny Hats</Heading>
-        <div className="hat-grid grid" style={{ gap: u(14) }}>
-          {HATS.map((hat) => (
-            <Hat key={hat.id} hat={hat} />
-          ))}
-        </div>
-      </section>
       {SECTIONS.map(({ title, skus }) => (
         <section key={title} style={{ marginBottom: u(20) }}>
           <Heading>{title}</Heading>
           <div className="shop-grid grid" style={{ gap: u(14) }}>
             {skus.map((sku) => (
-              <Card key={sku} sku={sku} owned={owned(PRODUCTS[sku].grant)} />
+              <Card key={sku} sku={sku} />
             ))}
           </div>
         </section>

@@ -6,18 +6,18 @@ import { lightGLSL } from '../materials'
 
 /**
  * Every word in the 3D world comes from one small texture: each letter drawn once, white
- * with a black outline, and tinted by the quad it's on. Stage lettering, price signs,
- * treadmill screens and floating labels all share it, however many there are.
+ * with a black outline, and tinted by the quad it's on. Stage names, prices, the big
+ * words over the lobby and floating labels all share it, however many there are.
  *
- * Icons (a trophy, a lock...) and the arrow sit in the same texture as extra "letters":
+ * Icons (a trophy, an arm...) and the arrow sit in the same texture as extra "letters":
  * write them in a text as the characters in ICONS.
  */
 
 const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?’.,+-/%•:<>'
 /** Private-use characters standing for icons, by name. */
-export const ICONS = { trophy: '\uE000', lock: '\uE001', check: '\uE002', bolt: '\uE003' }
+export const ICONS = { trophy: '\uE000', arm: '\uE001', rebirth: '\uE002' }
 export const ARROW = '\uE010'
-const FONT = '"Fredoka One", "Arial Rounded MT Bold", sans-serif'
+const FONT = 'Montserrat, "Segoe UI", sans-serif'
 
 /** Outline width in ems, and the room round each letter for it. */
 const STROKE = 0.2
@@ -41,11 +41,11 @@ const loadImage = (name) => {
 function drawAtlas(canvas, icons) {
   const ctx = canvas.getContext('2d')
   const size = canvas.width
-  const em = Math.floor(size / 11.4)
+  const em = Math.floor(size / 11.9)
   const pad = Math.ceil(em * PAD)
   const rowH = Math.ceil(em * 1.12) + pad * 2
   ctx.clearRect(0, 0, size, size)
-  ctx.font = `${em}px ${FONT}`
+  ctx.font = `800 ${em}px ${FONT}`
   ctx.lineJoin = 'round'
   ctx.textBaseline = 'alphabetic'
   let x = 0
@@ -110,7 +110,7 @@ export function glyphsReady() {
   if (!ready) {
     const map = glyphTexture()
     ready = Promise.all([
-      Promise.race([document.fonts?.load(`64px ${FONT}`).catch(() => null), new Promise((r) => setTimeout(r, 4000))]),
+      Promise.race([document.fonts?.load(`800 64px ${FONT}`).catch(() => null), new Promise((r) => setTimeout(r, 4000))]),
       ...Object.keys(ICONS).map(loadImage),
     ]).then(([, ...icons]) => {
       drawAtlas(map.image, new Map(icons))
@@ -121,17 +121,12 @@ export function glyphsReady() {
 }
 
 export const glyphOf = (char) => glyphs.get(char) ?? glyphs.get('?')
-export const hasGlyph = (char) => glyphs.has(char)
-
-/** Lettering nearer the camera than this (m) is gone; set by FollowCamera as you climb. */
-export const seeThrough = { value: 0 }
 
 const vertexShader = /* glsl */ `
   attribute vec4 aFill;
   attribute vec2 aOffset;
   attribute float aFade;
   uniform float uMaxDistance;
-  uniform float uSeeThrough;
   varying vec2 vUv;
   varying vec4 vFill;
   varying float vAlpha;
@@ -142,18 +137,24 @@ const vertexShader = /* glsl */ `
     vUv = uv;
     vFill = vec4(toyScreen(aFill.rgb), aFill.a);
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-    // Signs hanging in the air (STAGE 7) fade as the camera goes through them.
+    // Signs hanging in the air fade as the camera goes through them.
     vAlpha = smoothstep(1.5, 5.0, -mvPosition.z);
-    // And they're gone while they hang between the camera and you.
-    vAlpha *= smoothstep(uSeeThrough * 0.8, uSeeThrough + 0.01, -mvPosition.z);
     #ifdef BILLBOARD
       float d = -mvPosition.z;
       // Never fills the screen close up; fades out far off and at arm's length.
       mvPosition.xy += aOffset * clamp(d / 16.0, 0.42, 1.0);
-      float far = min(aFade, uMaxDistance);
+      // The biggest signs (100 m and up) show from afar on every level of graphics.
+      float far = aFade < 100.0 ? min(aFade, uMaxDistance) : aFade;
       vAlpha = (1.0 - smoothstep(far * 0.8, far, d)) * smoothstep(1.5, 4.0, d);
     #endif
     gl_Position = projectionMatrix * mvPosition;
+    #ifdef BILLBOARD
+      // The big words over the lobby never leave by the top of the screen.
+      if (aFade > 155.0) {
+        vec4 middle = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        if (middle.w > 0.0) gl_Position.y -= max(0.0, middle.y / middle.w - 0.8) * middle.w;
+      }
+    #endif
     #include <fog_vertex>
   }
 `
@@ -198,7 +199,6 @@ export function textMaterial(kind) {
       polygonOffsetUnits: -2,
     })
     materials[kind].uniforms.map.value = glyphTexture()
-    materials[kind].uniforms.uSeeThrough = seeThrough
   }
   return materials[kind]
 }

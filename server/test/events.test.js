@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
-import { BUBBLE_EVERY, TUTORIAL } from '../../shared/balance.js'
+import { priceOf, STEP_GAIN, WHEEL_MS } from '../../shared/balance.js'
 import { earned, knob, KNOBS, knobValues, setKnobs } from '../../shared/knobs.js'
-import { addXp, applyWin, buyProduct, claimDaily, createProfile, giftLabel, gripOf, winsOf } from '../../shared/logic.js'
-import { Race } from '../../shared/race.js'
-import { PlayerSession } from '../../shared/session.js'
-import { SECTIONS, SPAWN, STAGES } from '../../shared/world.js'
+import { applyWin, buyProduct, claimDaily, createProfile, createSession, spinWheel } from '../../shared/logic.js'
+import { createRun, stepRun } from '../../shared/run.js'
+import { STAGES } from '../../shared/world.js'
 import { knobNews, liveEvents, onKnobsChange, startEvents } from '../src/events.js'
+import { NOW, play } from './player.js'
 
-const NOW = 1_800_000_000_000
 const ENV = { BLOXITY_API_URL: 'https://api.stage.example/', BLOXITY_GAME_ID: 'legs', BLOXITY_GAME_SLUG: 'leg slug', BLOXITY_REPORT_TOKEN: 'secret' }
 
 const KINDS = ['multiplier', 'number', 'color', 'choice', 'toggle']
@@ -110,8 +109,8 @@ test('nonsense falls back to normal, and nothing leaves its range', () => {
   assert.equal(v.winsMultiplier, 3)
   assert.equal(v.xpMultiplier, 1)
   assert.equal(v.gripBoost, 1)
-  assert.equal(v.skyColor, '#19b9f2')
-  assert.equal(v.fogColor, '#b8f4f4')
+  assert.equal(v.skyColor, '#0aa6ee')
+  assert.equal(v.fogColor, '#93e6f2')
   assert.equal(v.fogDensity, 0)
   assert.equal(v.other, undefined)
   setKnobs(null)
@@ -120,57 +119,50 @@ test('nonsense falls back to normal, and nothing leaves its range', () => {
 
 test('rewards earned in play multiply; things bought do not', () => {
   const p = createProfile('a', 'A')
+  const s = createSession(NOW)
   setKnobs({ winsMultiplier: 1.5, xpMultiplier: 3 })
   assert.equal(earned('wins', 3), 5)
   assert.equal(earned('wins', 0), 0)
   assert.equal(applyWin(p, 1, NOW).wins, Math.round(STAGES[1].wins * 1.5))
-  assert.equal(addXp(p, 2).gain, 6)
+  const g = play()
+  g.train(0, 1)
+  assert.equal(g.of('step')[0].gain, STEP_GAIN * 3)
   setKnobs({ winsMultiplier: 3 })
-  assert.equal(giftLabel(p, 0), `+${winsOf(p, { wins: 5, climbs: 0.5 })} Wins`)
-  const before = p.wins
-  const { wins } = claimDaily(p, NOW)
-  assert.equal(p.wins - before, wins)
+  const tripled = claimDaily(p, s, NOW).wins
   setKnobs({})
-  assert.equal(wins, 3 * claimDaily(createProfile('b', 'B'), NOW).wins)
+  const q = createProfile('b', 'B')
+  q.stats.bestStage = p.stats.bestStage
+  assert.equal(tripled, 3 * claimDaily(q, s, NOW).wins)
   setKnobs({ winsMultiplier: 3, xpMultiplier: 3 })
-  p.wins = 1000
-  const { level } = p
-  assert.ok(buyProduct(p, 'starter_pack', NOW).ok)
-  assert.equal(p.level, level + 10)
-  assert.equal(p.wins, 960)
+  q.strength = 0
+  q.wins = priceOf('strength_1', 0)
+  assert.ok(buyProduct(q, 'strength_1').ok)
+  assert.equal(q.strength, 1000)
+  assert.equal(q.wins, 0)
 })
 
-test('sticky legs: more Grip for all but in races, kept to the end of the climb it began in', () => {
-  const p = createProfile('a', 'A')
-  p.tutorialStep = TUTORIAL.length
-  const plain = gripOf(p)
-  const pos = { ...SPAWN }
-  const session = new PlayerSession(p, { now: NOW, emit: () => {}, getPosition: () => pos })
+test('endless energy: the boost lasts longer', () => {
+  const lasts = () => {
+    const run = createRun()
+    // Nobody behind: only the stamina counts.
+    run.chaser.wait = 99
+    let t = 0
+    for (let z = -1; !run.tired; t += 0.1) stepRun(run, { x: 0, z: (z -= 0.6) }, 3, true, 0.1, true)
+    return t
+  }
+  const plain = lasts()
   setKnobs({ gripBoost: 1.5 })
-  session.tick(0.1, NOW)
-  assert.equal(session.grip, gripOf(p))
-  assert.ok(session.grip >= Math.floor(plain * 1.5))
-  Object.assign(pos, { x: 0, y: 0, z: SECTIONS[0].z0 - 3 })
-  setKnobs({})
-  session.tick(0.1, NOW + 100)
-  assert.ok(session.grip > plain, 'still on the wall')
-  Object.assign(pos, SPAWN)
-  session.tick(0.1, NOW + 200)
-  assert.equal(session.grip, plain)
-
-  const race = new Race(new Map([['me', { name: 'A', session }]]))
-  setKnobs({ gripBoost: 1.5 })
-  race.ask('me', NOW)
-  for (let t = 0; t < 200 && !session.racing; t += 1) race.tick(NOW + t * 100)
-  assert.ok(session.racing)
-  const { grip } = session
-  setKnobs({})
-  assert.equal(session.grip, grip, 'the same for everyone, event or not')
+  assert.ok(Math.abs(lasts() / plain - 1.5) < 0.1)
 })
 
-test('bubble rush: up to three times as often', () => {
-  const session = new PlayerSession(createProfile('a', 'A'), { now: NOW, emit: () => {}, getPosition: () => SPAWN, rand: () => 0 })
-  assert.equal(session.bubbleGap(), BUBBLE_EVERY[0] * 1000)
+test('wheel rush: up to three times as often', () => {
+  const gap = () => {
+    const p = createProfile('a', 'A')
+    p.wheelAt = NOW
+    assert.ok(spinWheel(p, createSession(NOW), NOW, () => 0).ok)
+    return p.wheelAt - NOW
+  }
+  assert.equal(gap(), WHEEL_MS)
   setKnobs({ bubbleRush: 3 })
-  assert.equal(session.bubbleGap(), (BUBBLE_EVERY[0] * 1000) / 3)
+  assert.equal(gap(), WHEEL_MS / 3)
 })

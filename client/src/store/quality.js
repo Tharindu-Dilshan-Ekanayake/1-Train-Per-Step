@@ -7,9 +7,9 @@ import { create } from 'zustand'
  * LOW is the mobile / weak-PC baseline: no realtime shadows, no particles, no
  * post-processing, short view distance and textures capped at 512px.
  *
- * The centipedes are most of what's on screen in a full room: `ownSegments` and
- * `otherSegments` cap how many body segments of yours and of each other player are
- * drawn. A longer body than that still climbs and trains as its real length.
+ * In a full room the 15 others only get their auras, ribbons and all their pets when they're
+ * among the closest (`closePeople`, `closeTo`); further off than `kitDistance` a player is
+ * just a body.
  */
 export const QUALITY_LEVELS = ['LOW', 'MEDIUM', 'HIGH']
 
@@ -17,33 +17,26 @@ export const PRESETS = {
   LOW: {
     dpr: 1,
     antialias: false,
-    /** 'blob' = a soft disc under every segment; 'realtime' = shadow-mapped sun. */
+    /** 'blob' = a soft disc under everybody; 'realtime' = shadow-mapped sun. */
     shadows: 'blob',
     shadowMapSize: 0,
     particles: false,
     viewDistance: 190,
-    fogNear: 70,
+    fogNear: 90,
     /** Max side of any generated texture. */
     maxTexture: 512,
-    /** Side of the texture a player's head, hair and hat are baked into. */
-    headTexture: 256,
-    /**
-     * How finely bodies are made (critter/bodies.js): `Detail` for yours and the `Near`
-     * closest others within `NearTo` metres of the camera, `Far` for the rest.
-     */
-    critterDetail: 'LOW',
-    critterFar: 'FAR',
-    critterNear: 4,
-    critterNearTo: 20,
-    ownSegments: 28,
-    otherSegments: 14,
-    /** The black line round every body. */
-    outlines: true,
+    /** Side of the texture a player's body, hair and hat are baked into. */
+    avatarTexture: 256,
+    /** How many others get auras, ribbons and all their pets, and within how many metres. */
+    closePeople: 4,
+    closeTo: 30,
+    /** Pets and loads of players further than this aren't drawn. */
+    kitDistance: 60,
+    /** How much of an aura's light there is. */
+    auraShare: 0.75,
     /** Other players further than this aren't drawn. */
     remoteDrawDistance: 130,
     remoteNameDistance: 40,
-    /** Funny hats on others further than this aren't drawn. */
-    hatDistance: 35,
     /** Floating words in the world fade out past this. */
     labelDistance: 70,
   },
@@ -56,17 +49,13 @@ export const PRESETS = {
     viewDistance: 260,
     fogNear: 110,
     maxTexture: 1024,
-    headTexture: 512,
-    critterDetail: 'MEDIUM',
-    critterFar: 'LOW',
-    critterNear: 4,
-    critterNearTo: 24,
-    ownSegments: 40,
-    otherSegments: 20,
-    outlines: true,
+    avatarTexture: 512,
+    closePeople: 4,
+    closeTo: 36,
+    kitDistance: 90,
+    auraShare: 1,
     remoteDrawDistance: 170,
     remoteNameDistance: 55,
-    hatDistance: 50,
     labelDistance: 110,
   },
   HIGH: {
@@ -78,22 +67,19 @@ export const PRESETS = {
     viewDistance: 360,
     fogNear: 150,
     maxTexture: 1024,
-    headTexture: 512,
-    critterDetail: 'HIGH',
-    critterFar: 'LOW',
-    critterNear: 4,
-    critterNearTo: 28,
-    ownSegments: 48,
-    otherSegments: 18,
-    outlines: true,
+    avatarTexture: 512,
+    closePeople: 4,
+    closeTo: 44,
+    kitDistance: 120,
+    auraShare: 1.25,
     remoteDrawDistance: 220,
     remoteNameDistance: 70,
-    hatDistance: 70,
     labelDistance: 150,
   },
 }
 
-const STORAGE_KEY = 'pp.quality'
+/** This game's own: what was picked in an older one on the same address doesn't count. */
+const STORAGE_KEY = 'tps.quality'
 
 /**
  * Resolution steps, as a fraction of the preset's pixel ratio. Below LOW, a weak PC or
@@ -138,8 +124,8 @@ export const useQuality = create((set, get) => ({
   settings: PRESETS[initialLevel],
   /**
    * Bumped when the level changes, by hand or by itself: the 3D view is rebuilt from
-   * scratch, so things set when it's made (antialiasing, texture sizes, how round the
-   * bodies are) take the new level at once.
+   * scratch, so things set when it's made (antialiasing, texture sizes) take the new
+   * level at once.
    */
   rebuild: 0,
   /** Index into RENDER_SCALES: how far resolution has been dropped to keep FPS up. */

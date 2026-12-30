@@ -6,14 +6,14 @@ import { createProfile, createSession, guideDone } from '@shared/logic'
 
 /**
  * Everything the UI renders from. Written by the network layer (profile, events) and
- * the 10 Hz game ticker (where you are, your Grip) - never from a frame loop.
+ * the 10 Hz game ticker (where you are, your breath) - never from a frame loop.
  *
- * Components must select narrowly (`useGame((s) => s.profile.wins)`), so a step's XP
- * re-renders the level bar and nothing else.
+ * Components must select narrowly (`useGame((s) => s.profile.wins)`), so a step's
+ * Strength re-renders the level bar and nothing else.
  */
 
 /** Players in one room (server/src/rooms/GameRoom.js MAX_CLIENTS). */
-export const MAX_PLAYERS = 10
+export const MAX_PLAYERS = 16
 
 export const useGame = create((set) => ({
   /** Authoritative copy of the player's save, as last sent by the server. */
@@ -43,41 +43,32 @@ export const useGame = create((set) => ({
   knobs: knobValues(),
 
   /**
-   * Where you are: section of the climb (-1 lobby), body stand, treadmill run on / stood at.
+   * Where you are: the stage (-1 lobby), the treadmill you run on, the one you stand at, the
+   * egg you're by (-1 none) and the 'stall', 'chest' or 'portal' ('' none).
    */
-  zone: { section: -1, stand: -1, pad: -1, padNear: -1 },
+  zone: { stage: -1, pad: -1, near: -1, egg: -1, spot: '' },
   /** Which treadmills you may use. */
   openPads: [true],
-  /** Grip left, or -1 while there's nothing to show. */
-  grip: -1,
+  /** Out of breath on a run. */
+  tired: false,
+  /** Steps on a treadmill towards the guide's ten. */
+  guideSteps: 0,
 
-  /** Which modal panel is open: 'rebirth' | 'daily' | 'gifts' | 'store' | ... */
+  /** Which modal panel is open: 'rebirth' | 'gifts' | 'store' | 'pets' | ... */
   panel: null,
-  /** What your legs trained while you were gone: { ms, xp, from, to }. */
-  away: null,
+  /** A mini game played while you train: 'menu' | 'blocks' | 'gems' | 'fruit', or null. */
+  miniGame: null,
 
-  /** The Wins just brought home: { stage, wins, total, id }. */
+  /** The Wins just brought home: { stage, wins, total, best, upgrade, id }. */
   win: null,
-  /** A body just unlocked, shown off full screen: { id }. */
-  unlocked: null,
-  /** The rebirth just made: { rebirths, multiplier, treadmill }. */
+  /** The chaser has you: { stage, chance, until }. */
+  caught: null,
+  /** An egg opening: { egg, pet, fresh, id }. */
+  hatch: null,
+  /** Where the wheel stops: { slot, label, id }. */
+  spin: null,
+  /** The rebirth just made: { count, rebirths, multiplier, treadmill }. */
   reborn: null,
-  /** The last level-up: { from, to, id }. */
-  levelUp: null,
-  /** SLIPPED! and the like: { title, text, id }. */
-  notice: null,
-  /** The treadmill bubble to pop: { id, kind }, and how many got away. */
-  bubble: null,
-  missed: 0,
-  /** A popped bubble's boost: { kind, until }. */
-  boost: null,
-  /**
-   * The room's race, as the server last told it (shared/race.js), or null: with `mine`, your
-   * own line in it; `running`, whether you're still at it; `since` and `until`, on this clock.
-   */
-  race: null,
-  /** Who's ahead of you, plus one. */
-  racePlace: 1,
   /** A short celebration banner: { text, id }. */
   toast: null,
 
@@ -87,9 +78,11 @@ export const useGame = create((set) => ({
   patchProfile: (patch) => set((s) => ({ profile: { ...s.profile, ...patch } })),
   setNet: (patch) => set((s) => ({ net: { ...s.net, ...patch } })),
   setKnobs: (knobs) => set({ knobs }),
-  setZone: (zone) => set({ zone }),
+  // Off the treadmill, the mini game you played on it goes too.
+  setZone: (zone) => set((s) => ({ zone, miniGame: zone.pad < 0 ? null : s.miniGame })),
   setOpenPads: (openPads) => set({ openPads }),
-  setGrip: (grip) => set({ grip }),
+  setTired: (tired) => set({ tired }),
+  setGuideSteps: (guideSteps) => set({ guideSteps }),
   setPlayable: () => set({ playable: true }),
   setArrived: (arrived) => set({ arrived }),
   setLeaderboards: (leaderboards) => set({ leaderboards }),
@@ -98,19 +91,12 @@ export const useGame = create((set) => ({
   closePanel: () => set({ panel: null }),
   togglePanel: (panel) => set((s) => ({ panel: s.panel === panel ? null : panel })),
 
-  setAway: (away) => set({ away, panel: 'away' }),
+  setMiniGame: (miniGame) => set({ miniGame }),
   setWin: (win) => set({ win }),
-  setUnlocked: (unlocked) => set({ unlocked }),
+  setCaught: (caught) => set({ caught }),
+  setHatch: (hatch) => set({ hatch }),
+  setSpin: (spin) => set({ spin }),
   setReborn: (reborn) => set({ reborn }),
-  showLevelUp: (from, to) => set({ levelUp: { from, to, id: Date.now() } }),
-  clearLevelUp: () => set({ levelUp: null }),
-  showNotice: (notice) => set({ notice: { ...notice, id: Date.now() } }),
-  clearNotice: () => set({ notice: null }),
-  setBubble: (bubble) => set({ bubble }),
-  setMissed: (missed) => set({ missed, bubble: null }),
-  setBoost: (boost) => set({ boost, bubble: null }),
-  setRace: (race) => set({ race }),
-  setRacePlace: (racePlace) => set({ racePlace }),
   showToast: (text) => set({ toast: { text, id: Date.now() } }),
   clearToast: () => set({ toast: null }),
 }))

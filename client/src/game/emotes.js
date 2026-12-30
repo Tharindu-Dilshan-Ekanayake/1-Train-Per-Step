@@ -1,7 +1,7 @@
 import { emoteById } from '@shared/emotes'
 
 import { sfx } from '../audio/sfx'
-import { setEmote } from './critter/creatures'
+import { setEmote } from './body/persons'
 import { runtime } from './runtime'
 
 /**
@@ -10,26 +10,26 @@ import { runtime } from './runtime'
  */
 
 /**
- * Plays emote `id` from the start. `still` ends it as soon as you move, for `ms` if given; the
- * centipede's own idea if it's `quiet`.
+ * Plays emote `id` from the start, for `ms` if given. `still` ends it as soon as you move;
+ * `quiet` when it's the game's idea, not yours.
  */
 export function playEmote(id, { ms, still, quiet = false } = {}) {
   const emote = emoteById(id)
-  const { player, creature } = runtime
-  if (!emote || (player.frozen && !quiet)) return
+  const { player } = runtime
+  if (!emote || ((player.frozen || runtime.run?.caught) && !quiet)) return
   player.emoteUntil = performance.now() + (ms ?? emote.seconds * 1000)
   player.emoteStill = still ?? emote.still ?? false
-  setEmote(creature, id)
+  setEmote(player.person, id)
   if (!quiet) sfx.emote(id)
 }
 
 export function stopEmote() {
-  setEmote(runtime.creature, '')
+  setEmote(runtime.player.person, '')
 }
 
-/** Once a frame: over, or cut short. A fall always does, and so does climbing on: you have to see where. */
-export function keepEmote(now, moving, climbing, falling) {
-  const { player, creature } = runtime
-  if (!creature.emote) return
-  if (now > player.emoteUntil || falling || (moving && (climbing || player.emoteStill))) stopEmote()
+/** Once a frame: over, or cut short. */
+export function keepEmote(now, moving) {
+  const { player } = runtime
+  if (!player.person.emote) return
+  if (now > player.emoteUntil || player.anim === 'fall' || (moving && player.emoteStill)) stopEmote()
 }

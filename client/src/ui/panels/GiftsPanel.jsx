@@ -1,6 +1,6 @@
 import { PLAYTIME_REWARDS } from '@shared/balance'
 import { formatClock } from '@shared/format'
-import { giftLabel, playtimeStatus } from '@shared/logic'
+import { grantLabel, playtimeStatus } from '@shared/logic'
 
 import { actions } from '../../net/actions'
 import { useGame } from '../../store/game'
@@ -21,7 +21,7 @@ export function GiftsPanel() {
       <div className="gift-grid grid" style={{ gap: u(16) }}>
         {playtimeStatus(session, now).map(({ index, state, unlocksIn }) => {
           const { icon } = PLAYTIME_REWARDS[index]
-          const label = giftLabel(profile, index)
+          const label = grantLabel(profile, session, PLAYTIME_REWARDS[index], now)
           const text = state === 'claimed' ? 'CLAIMED' : state === 'ready' ? 'CLAIM!' : formatClock(unlocksIn)
           return (
             <ChunkyButton
@@ -34,10 +34,10 @@ export function GiftsPanel() {
               style={{ padding: `${u(14)} ${u(6)}`, gap: u(8), opacity: state === 'claimed' ? 0.55 : 1 }}
             >
               <Icon name={state === 'claimed' ? 'check' : icon} size={u(92)} />
-              <span style={{ fontSize: u(29), lineHeight: 1 }}>
+              <span style={{ fontSize: `max(${u(27)}, 8px)`, lineHeight: 1 }}>
                 <StrokeText stroke={u(6)}>{label}</StrokeText>
               </span>
-              <span style={{ fontSize: u(34), lineHeight: 1 }}>
+              <span style={{ fontSize: `max(${u(34)}, 12px)`, lineHeight: 1 }}>
                 <StrokeText stroke={u(7)} gradient={GRADIENTS.gold}>
                   {text}
                 </StrokeText>

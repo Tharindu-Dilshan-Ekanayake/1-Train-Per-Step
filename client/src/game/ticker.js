@@ -1,77 +1,76 @@
-import { climbSpeedOf, gripOf, isTreadmillOpen, walkSpeedOf } from '@shared/logic'
-import { progressAt } from '@shared/race'
-import { inLobby, sectionAt, standAt, TREADMILL_COUNT, treadmillAt } from '@shared/world'
+import { auraOf, levelOf, TREADMILLS } from '@shared/balance'
+import { isTreadmillOpen } from '@shared/logic'
+import { eggAt, inLobby, spotAt, stageAt, treadmillAt } from '@shared/world'
 
-import { remotePlayers } from '../net/remotePlayers'
+import { sfx } from '../audio/sfx'
 import { getGame, useGame } from '../store/game'
-import { hearWind } from './footsteps'
+import { auraNews, lockedPad } from './moments'
 import { runtime } from './runtime'
 
 const TICK_MS = 100
 
-/** What the profile lets you do, worked out once per change rather than every frame. */
+/** The parts of your save that show on you. */
 function syncProfile(profile) {
-  const { can } = runtime.player
-  // In a race everyone is alike.
-  const { race } = getGame()
-  const even = race?.running ? race.can : null
-  can.walk = even?.walk ?? walkSpeedOf(profile)
-  can.climb = even?.climb ?? climbSpeedOf(profile)
-  can.grip = even?.grip ?? gripOf(profile)
-  const open = Array.from({ length: TREADMILL_COUNT }, (_, i) => isTreadmillOpen(profile, i))
+  const { person } = runtime.player
+  const level = levelOf(profile.strength)
+  const aura = auraOf(profile.strength)
+  if (level !== person.level) person.bounce = level > person.level && !person.fresh ? 0.6 : 0
+  person.level = level
+  if (aura !== person.aura) {
+    const news = aura > person.aura && getGame().profileLoaded && !person.fresh
+    person.aura = aura
+    if (news) auraNews(aura)
+  }
+  person.pets = profile.team
+  const open = TREADMILLS.map((_, i) => isTreadmillOpen(profile, i))
   if (open.some((o, i) => o !== getGame().openPads[i])) getGame().setOpenPads(open)
 }
 
-/** You against the others, by how far up everyone is. */
-function placeIn({ racers, me }) {
-  const { y, z } = runtime.player.position
-  const mine = progressAt(y, z)
-  let place = 1
-  for (const { id, time, out } of racers) {
-    if (id === me || out) continue
-    const other = remotePlayers.get(id)?.position
-    if (time || (other && !inLobby(other.z) && progressAt(other.y, other.z) > mine)) place += 1
-  }
-  return place
+/** Writes `value` (0-1) into a bar of the HUD, if it's there and has changed. */
+function setBar(name, value) {
+  const bar = runtime.bars[name]
+  if (!bar) return
+  const next = value.toFixed(2)
+  if (bar.dataset.at === next) return
+  bar.dataset.at = next
+  if (name === 'danger') bar.style.opacity = next
+  else bar.style.transform = `scaleX(${next})`
 }
 
 /**
- * The 10 Hz bridge between the frame-rate world and the UI: which stand, treadmill and
- * stage you're at, and how much Grip is left. This - not the render loop - is what
- * writes them into the store, and only when something actually changed.
+ * The 10 Hz bridge between the frame-rate world and the UI: which stage, treadmill, egg or
+ * stall you're at, your breath and how close the chaser is. This - not the render loop - is
+ * what writes them into the store, and only when something actually changed.
  *
  * @returns {() => void} stop
  */
 export function startGameTicker() {
   syncProfile(getGame().profile)
   const unsubscribe = useGame.subscribe((state, prev) => {
-    if (state.profile !== prev.profile || state.race !== prev.race || state.knobs !== prev.knobs) syncProfile(state.profile)
+    if (state.profile !== prev.profile) syncProfile(state.profile)
   })
 
   const tick = () => {
     const game = getGame()
-    const { player } = runtime
+    const { player, run } = runtime
     const { x, z } = player.position
     const lobby = inLobby(z)
+    const free = lobby && player.pad < 0
+    const near = free ? treadmillAt(x, z) : -1
+    const stage = lobby ? -1 : stageAt(z)
+    const egg = free ? eggAt(x, z) : -1
+    const spot = free && egg < 0 ? spotAt(x, z) : ''
     const { zone } = game
-    const section = lobby ? -1 : sectionAt(z)
-    const stand = lobby ? standAt(x, z) : -1
-    const near = lobby && player.pad < 0 ? treadmillAt(x, z, 1) : -1
-    if (zone.section !== section || zone.stand !== stand || zone.pad !== player.pad || zone.padNear !== near) {
-      game.setZone({ section, stand, pad: player.pad, padNear: near })
+    if (zone.stage !== stage || zone.pad !== player.pad || zone.near !== near || zone.egg !== egg || zone.spot !== spot) {
+      if (near >= 0 && near !== zone.near && !game.openPads[near]) lockedPad(near)
+      game.setZone({ stage, pad: player.pad, near, egg, spot })
     }
-
-    if (game.race?.running) {
-      const place = placeIn(game.race)
-      if (place !== game.racePlace) game.setRacePlace(place)
+    if (run) {
+      setBar('stamina', run.stamina / run.full)
+      if (run.tired !== game.tired) game.setTired(run.tired)
+      if (run.danger > 0.25 && !run.caught) sfx.heartbeat(run.danger)
     }
-
-    hearWind()
-
-    // The Grip bar: while you climb, and until it's full again.
-    const { mover, can } = player
-    const grip = mover.mode === 'climb' || (mover.grip < can.grip - 0.5 && !lobby) ? Math.max(0, Math.round(mover.grip)) : -1
-    if (grip !== game.grip) game.setGrip(grip)
+    setBar('danger', run && !run.caught ? Math.min(1, run.danger * 1.25) : 0)
   }
 
   const id = setInterval(tick, TICK_MS)

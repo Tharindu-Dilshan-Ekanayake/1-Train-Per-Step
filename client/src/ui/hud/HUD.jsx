@@ -1,14 +1,14 @@
 import { useGame } from '../../store/game'
 import Icon from '../Icon'
-import { Boost, Bubble } from './Bubble'
 import { Emotes } from './Emotes'
+import { FriendBoost } from './FriendBoost'
 import LeftMenu from './LeftMenu'
 import LevelBar from './LevelBar'
 import Moments from './Moments'
-import { Offers } from './Offers'
-import { Countdown } from './Race'
-import { Notice, TopCenter } from './TopCenter'
+import RightMenu from './RightMenu'
+import { Danger, RunBar } from './RunBar'
 import { BAR, u } from './style'
+import { Guide, Toast, TopCenter } from './TopCenter'
 
 /** The cog in the corner. */
 function SettingsButton() {
@@ -38,25 +38,28 @@ function NetStatus() {
 }
 
 /**
- * The heads-up display: Wins and the menu on the left, what's worth buying on the right,
- * the tutorial and cards from the top, your level along the bottom.
+ * The heads-up display. In the lobby: Wins and the menu on the left, what's free and worth
+ * having on the right, your level along the bottom. On a run: the stage on top, your item and
+ * your breath at the bottom.
  *
  * The root ignores pointer events so the canvas and joystick underneath keep working;
- * only the buttons themselves opt back in. It fades behind an unlock or a rebirth.
+ * only the buttons themselves opt back in. It hides behind an egg opening or a rebirth.
  */
 export function HUD() {
-  const dimmed = useGame((s) => s.unlocked !== null || s.reborn !== null)
+  const dimmed = useGame((s) => s.hatch !== null || s.reborn !== null)
+  const running = useGame((s) => s.zone.stage >= 0)
+  const caught = useGame((s) => s.caught !== null)
   return (
     <div className="pp-font pointer-events-none absolute inset-0 z-20 text-white">
-      <div className="absolute inset-0" style={{ opacity: dimmed ? 0.3 : 1 }}>
+      <div className="absolute inset-0" style={{ visibility: dimmed ? 'hidden' : 'visible' }}>
+        <Danger />
         <LeftMenu />
-        <Offers />
-        <LevelBar />
+        <RightMenu />
+        {running ? !caught && <RunBar /> : <LevelBar />}
         <TopCenter />
-        <Notice />
-        <Countdown />
-        <Boost />
-        <Bubble />
+        <Guide />
+        <Toast />
+        <FriendBoost />
         <Emotes />
         <SettingsButton />
         <NetStatus />

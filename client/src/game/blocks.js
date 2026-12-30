@@ -1,16 +1,4 @@
-import {
-  BoxGeometry,
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  Euler,
-  InstancedBufferAttribute,
-  InstancedMesh,
-  Matrix4,
-  Quaternion,
-  Vector3,
-} from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, Euler, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three'
 
 import { isMoving, sharedMaterials, STYLE } from './materials'
 
@@ -138,77 +126,6 @@ export function disposeBlocks(mesh) {
   if (!mesh) return
   mesh.geometry.dispose()
   mesh.dispose?.()
-}
-
-const _m = new Matrix4()
-const _q = new Quaternion()
-const _p = new Vector3()
-const _s = new Vector3()
-const _e = new Euler()
-
-/**
- * Merges arbitrary geometry into one vertex-coloured mesh: for props that aren't boxes
- * (targets, eggs, stars). Every part gets a flat colour and a style, then the lot is
- * merged so the whole prop set costs one draw call.
- */
-export class PropBuilder {
-  constructor() {
-    this.parts = []
-    /** Optional Matrix4 applied to every part added while it is set. */
-    this.transform = null
-  }
-
-  /**
-   * @param {BufferGeometry} geometry template; not modified
-   * @param {{ position?: number[], rotation?: number[], scale?: number|number[],
-   *           color?: string, style?: number }} options rotation is Euler XYZ radians
-   */
-  add(geometry, { position = [0, 0, 0], rotation = [0, 0, 0], scale = 1, color = '#ffffff', style = STYLE.SMOOTH } = {}) {
-    // Indexed, so triangles share their corners: a third of the vertices for the GPU.
-    const g = geometry.clone()
-    if (!g.index) g.setIndex(Array.from({ length: g.getAttribute('position').count }, (_, i) => i))
-    for (const name of Object.keys(g.attributes)) {
-      if (name !== 'position' && name !== 'normal') g.deleteAttribute(name)
-    }
-    if (!g.getAttribute('normal')) g.computeVertexNormals()
-
-    _p.fromArray(position)
-    _q.setFromEuler(_e.set(rotation[0], rotation[1], rotation[2]))
-    if (Array.isArray(scale)) _s.fromArray(scale)
-    else _s.setScalar(scale)
-    _m.compose(_p, _q, _s)
-    g.applyMatrix4(_m)
-    if (this.transform) g.applyMatrix4(this.transform)
-
-    const n = g.getAttribute('position').count
-    const c = toColor(color)
-    const colors = new Float32Array(n * 3)
-    const styles = new Float32Array(n)
-    for (let i = 0; i < n; i += 1) {
-      colors[i * 3] = c.r
-      colors[i * 3 + 1] = c.g
-      colors[i * 3 + 2] = c.b
-      styles[i] = style
-    }
-    g.setAttribute('color', new BufferAttribute(colors, 3))
-    g.setAttribute('aStyle', new BufferAttribute(styles, 1))
-    this.parts.push(g)
-    return this
-  }
-
-  /** Box shorthand, positioned by its centre. */
-  box(x, y, z, sx, sy, sz, color, style = STYLE.STUDS, rotation = [0, 0, 0]) {
-    return this.add(UNIT_BOX, { position: [x, y, z], scale: [sx, sy, sz], color, style, rotation })
-  }
-
-  build() {
-    if (this.parts.length === 0) return null
-    const merged = mergeGeometries(this.parts, false)
-    for (const part of this.parts) part.dispose()
-    this.parts = []
-    merged.computeBoundingSphere()
-    return merged
-  }
 }
 
 const _identity = new Matrix4()

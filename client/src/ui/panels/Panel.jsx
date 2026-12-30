@@ -10,10 +10,11 @@ import StrokeText from '../StrokeText'
  * edge with an icon, and a red X on the corner. Escape or a click outside closes it.
  *
  * @param {{ title: string, icon?: string, width?: number, tint?: string,
- *           children: React.ReactNode }} props `width` in reference pixels; `tint` an
+ *           foot?: React.ReactNode, children: React.ReactNode }} props `foot` stays in sight under
+ *   the list, however little of that fits; `width` in reference pixels; `tint` an
  *   'r g b' colour for the plate
  */
-export function Panel({ title, icon, width = 950, tint = '34 52 96', children }) {
+export function Panel({ title, icon, width = 950, tint = '34 52 96', foot, children }) {
   const close = useGame((s) => s.closePanel)
 
   useEffect(() => {
@@ -34,7 +35,7 @@ export function Panel({ title, icon, width = 950, tint = '34 52 96', children })
     >
       <div className="pp-panel-in pp-panel-fit relative" style={{ '--fit': width + 110, width: u(width) }}>
         <div
-          className="pp-studs"
+          className="pp-studs flex flex-col"
           style={{
             marginTop: u(50),
             padding: `${u(36)} 0 ${u(6)}`,
@@ -43,13 +44,19 @@ export function Panel({ title, icon, width = 950, tint = '34 52 96', children })
             backgroundImage: 'var(--studs)',
             border: `${u(5)} solid #16182a`,
             borderRadius: u(8),
+            maxHeight: `calc(100dvh - var(--ad-bottom) - ${u(70)} - 12px)`,
           }}
         >
           {/* The list is a layer of its own: buttons cut off at the edge are then cut by the
               compositor, not by a shader the game has to wait for (see index.css). */}
-          <div style={{ maxHeight: `calc(100dvh - var(--ad-bottom) - ${u(150)} - 12px)`, overflowY: 'auto' }}>
+          <div className="min-h-0" style={{ overflowY: 'auto' }}>
             <div style={{ padding: u(24), willChange: 'transform' }}>{children}</div>
           </div>
+          {foot && (
+            <div className="flex shrink-0 flex-col items-center" style={{ padding: `${u(4)} ${u(24)} ${u(20)}`, gap: u(14) }}>
+              {foot}
+            </div>
+          )}
         </div>
         <div className="pointer-events-none absolute flex items-center leading-none" style={{ left: u(-18), top: u(4), fontSize: u(56), gap: u(12) }}>
           {icon && <Icon name={icon} size={u(94)} />}
@@ -60,7 +67,7 @@ export function Panel({ title, icon, width = 950, tint = '34 52 96', children })
           onClick={close}
           aria-label="Close"
           className="pp-btn pp-chunky absolute flex items-center justify-center"
-          style={{ right: u(-46), top: u(2), width: `max(${u(98)}, 38px)`, height: `max(${u(98)}, 38px)`, ...brick(COLORS.red), border: `${u(6)} solid #1b1b1f`, borderRadius: u(18) }}
+          style={{ right: u(-46), top: u(2), width: `max(${u(98)}, 38px)`, height: `max(${u(98)}, 38px)`, ...brick(COLORS.red), border: `${u(6)} solid #1b1b1f`, borderRadius: u(8) }}
         >
           <Icon name="close" size="62%" />
         </button>

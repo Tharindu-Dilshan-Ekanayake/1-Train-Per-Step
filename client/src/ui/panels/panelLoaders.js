@@ -8,15 +8,20 @@ export const PANEL_LOADERS = {
   daily: () => import('./DailyRewardsPanel'),
   gifts: () => import('./GiftsPanel'),
   store: () => import('./StorePanel'),
-  quests: () => import('./QuestsPanel'),
-  away: () => import('./AwayPanel'),
+  pets: () => import('./PetsPanel'),
+  teleport: () => import('./TeleportPanel'),
+  wheel: () => import('./WheelPanel'),
+  items: () => import('./ItemsPanel'),
   settings: () => import('./SettingsPanel'),
 }
+
+/** The mini games, for while you train (Panels.jsx shows them beside any panel). */
+export const loadMiniGames = () => import('../minigames/MiniGames')
 
 /** Fetches every panel in the background, when the browser is idle. */
 export function prefetchPanels() {
   const fetchAll = () => {
-    for (const load of Object.values(PANEL_LOADERS)) load().catch(() => null)
+    for (const load of [...Object.values(PANEL_LOADERS), loadMiniGames]) load().catch(() => null)
   }
   if (typeof requestIdleCallback === 'function') requestIdleCallback(fetchAll, { timeout: 4000 })
   else setTimeout(fetchAll, 1500)

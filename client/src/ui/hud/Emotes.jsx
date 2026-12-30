@@ -50,7 +50,7 @@ export function Emotes() {
   const touch = useTouch()
   const box = useRef(null)
   // Nothing in the way of the guide, or over a panel or a big moment.
-  const shown = useGame((s) => guideOver(s) && !s.panel && s.unlocked === null && s.reborn === null)
+  const shown = useGame((s) => guideOver(s) && !s.panel && s.miniGame === null && s.caught === null && s.reborn === null && s.hatch === null)
   // Closed with it, or it would be open again afterwards.
   if (open && !shown) setOpen(false)
 

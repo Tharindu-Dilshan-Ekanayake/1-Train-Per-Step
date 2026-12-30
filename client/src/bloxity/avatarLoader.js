@@ -2,13 +2,13 @@ import { TextureLoader } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 
-import { configureAvatarTexture } from '../game/critter/avatarRig'
+import { configureAvatarTexture } from '../game/body/avatarRig'
 
 /**
  * Imperative loaders for the equipped-cosmetic assets.
  *
  * Plain promises, not hooks: which slots are worn changes from player to player and while
- * the game runs (critter/heads.js awaits them).
+ * the game runs (game/body/avatar.js awaits them).
  *
  * Every loader resolves to `null` instead of throwing on failure - a 404 on an
  * unequipped or delisted asset must degrade to the base mesh, never break the scene.

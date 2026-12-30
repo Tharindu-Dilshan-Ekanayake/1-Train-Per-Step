@@ -23,6 +23,7 @@ const skyVertexShader = /* glsl */ `
 const skyFragmentShader = /* glsl */ `
   uniform vec3 topColor;
   uniform vec3 horizonColor;
+  uniform float clouds;
   varying vec3 vDirection;
 
   // Smooth noise; the four corners of a cell are worked out side by side.
@@ -42,15 +43,15 @@ const skyFragmentShader = /* glsl */ `
   void main() {
     vec3 dir = normalize(vDirection);
     float h = dir.y;
-    // Below the horizon stays horizon-coloured, matching the fog on distant walls.
-    vec3 color = mix(horizonColor, topColor, max(h, 0.0));
+    // Below the horizon stays horizon-coloured, matching the fog on distant hills.
+    vec3 color = mix(horizonColor, topColor, 1.0 - pow(1.0 - clamp(h, 0.0, 1.0), 2.6));
     if (h > 0.03) {
       vec2 p = dir.xz / (h + 0.32) * 1.9 + vec2(37.0, 12.0);
       float n = noise(p) * 0.62 + noise(p * 2.7 + 5.2) * 0.3 + noise(p * 6.1) * 0.08;
       float puff = smoothstep(0.56, 0.6, n) * smoothstep(0.03, 0.12, h);
       // Undersides a touch blue: the same clouds, looked up a little higher.
       float lit = smoothstep(0.56, 0.74, n);
-      color = mix(color, mix(vec3(0.94, 0.98, 1.0), vec3(1.0), lit), puff * 0.92);
+      color = mix(color, mix(vec3(0.94, 0.98, 1.0), vec3(1.0), lit), puff * clouds);
     }
     gl_FragColor = vec4(color, 1.0);
   }
